@@ -1,4 +1,4 @@
-# Optic Nerve (`v0.7.1`)
+# Optic Nerve (`v0.8.0`)
 
 **Pure-CPU, fixed-point integer (`uint8` / Q8) visual perception and temporal tracking front-end for `Geo60-512`.**
 Runs fixed-camera motion detection, shadow suppression, shape matching, and multi-frame tracking at **72 FPS active / 720+ FPS idle** on CPU alone — no GPU, no neural networks, no `GrabCut`, and no `Watershed`.
@@ -65,6 +65,45 @@ Measured on real outdoor fixed-camera footage (`vtest.avi`, `768×576`, `10 FPS`
 Following the blackbox release methodology of `Geo60`:
 - `optic_nerve/_core/` ships `cue_consensus` and `fast_retina` as stripped compiled native extensions (`.so`) accompanied by public `.pyi` type stubs.
 - `optic_nerve/geo60_adapter.py` treats `Geo60-512` strictly as a pluggable blackbox returning `(512,) uint8` in $\mathbb{Z}_{240}$ (`[0..239]`). Attach an external `Geo60-512` binary encoder via `--geo60-plugin module.path:callable` or `GEO60_ENCODER_ENTRYPOINT`. Without an external plugin, a deterministic public placeholder encoder is used so offline tests and CLI checks remain self-contained.
+
+---
+
+## Edge Event Payloads (JSONL, `schema_version: "1.0"`)
+
+Optic Nerve can act as a standalone edge perception node emitting zero-dependency **JSONL** events to a file (`--emit-events events.jsonl`) or `stdout` (`--emit-events -`) for direct piping to MQTT, ZeroMQ, webhooks, or MCP servers.
+
+Event types: `track_created`, `track_classified` (emitted only on maturation or stabilized class/tier change — zero per-frame spam), `track_lost`, and periodic `heartbeat`.
+
+```json
+{
+  "schema_version": "1.0",
+  "node_id": "cam-01",
+  "event_type": "track_classified",
+  "timestamp_ms": 1733765400000,
+  "frame_idx": 21,
+  "payload": {
+    "track_id": 1,
+    "class": "pedestrian",
+    "confidence_tier": "FAST_IDENTIFIED",
+    "dist_l1": 1842,
+    "geo60_margin": 0.241,
+    "bbox": [0.412, 0.305, 0.084, 0.219],
+    "slm_invoked": false,
+    "latency_ms": 9.82
+  }
+}
+```
+
+```bash
+# Stream JSONL events to a file (or pass "-" for stdout piping)
+python3 -m optic_nerve \
+  --source path/to/camera.mp4 \
+  --bank assets/cctv_bank_512.npz \
+  --emit-events events.jsonl \
+  --node-id cam-01 \
+  --heartbeat-frames 50 \
+  --no-slm
+```
 
 ---
 

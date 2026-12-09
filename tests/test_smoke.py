@@ -11,6 +11,7 @@ Verifies:
 from __future__ import annotations
 
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,8 +21,11 @@ import numpy as np
 
 from optic_nerve import (
     FOCUS_PRESETS,
+    SCHEMA_VERSION,
+    EventEmitter,
     Geo60_512Index,
     TemporalBackgroundModel,
+    TemporalTracker,
     extract_cue_lanes,
     extract_fast_candidates,
     fuse_consensus,
@@ -105,6 +109,54 @@ class TestOpticNerveSmoke(unittest.TestCase):
             ])
             self.assertEqual(rc, 0)
             self.assertTrue(vid_out.is_file() and vid_out.stat().st_size > 0)
+
+    def test_jsonl_event_emitter_lifecycle_and_no_spam(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ev_path = Path(tmpdir) / "events.jsonl"
+            tracker = TemporalTracker(window_size=7, mature_frames=5, max_missed=3)
+            with EventEmitter(ev_path, node_id="cam-test-01") as emitter:
+                # 15 consecutive frames of a stable object -> should emit track_created (1) & track_classified (1, NO spam)
+                for fidx in range(15):
+                    det = {
+                        "bbox": [0.20 + fidx * 0.005, 0.30, 0.12, 0.25],
+                        "area_ratio": 0.03,
+                        "contrast_score": 0.65,
+                        "top_3": [
+                            {"class": "pedestrian", "dist_l1": 1800},
+                            {"class": "vehicle", "dist_l1": 2800},
+                            {"class": "animal", "dist_l1": 3100},
+                        ],
+                        "margin_1_2": 0.357,
+                    }
+                    tracker.update(fidx, [det], cortex=None, emitter=emitter, vision_ms=9.5)
+                    if fidx == 9:
+                        emitter.emit_heartbeat(fidx, "ACTIVE", len(tracker.active_tracks), 105.0, 0.0, 0)
+
+                # 5 empty frames -> track expires and emits track_lost (1)
+                for fidx in range(15, 20):
+                    tracker.update(fidx, [], cortex=None, emitter=emitter, vision_ms=1.2)
+
+            lines = [ln for ln in ev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            events = [json.loads(ln) for ln in lines]
+            types = [e["event_type"] for e in events]
+
+            for ev in events:
+                self.assertEqual(ev["schema_version"], SCHEMA_VERSION)
+                self.assertEqual(ev["node_id"], "cam-test-01")
+                self.assertIsInstance(ev["timestamp_ms"], int)
+                self.assertIsInstance(ev["frame_idx"], int)
+                self.assertIsInstance(ev["payload"], dict)
+
+            self.assertEqual(types.count("track_created"), 1)
+            self.assertEqual(types.count("track_classified"), 1, "track_classified must not spam frame-by-frame")
+            self.assertEqual(types.count("track_lost"), 1)
+            self.assertEqual(types.count("heartbeat"), 1)
+
+            cls_ev = next(e for e in events if e["event_type"] == "track_classified")
+            for k in ("track_id", "class", "confidence_tier", "dist_l1", "geo60_margin", "bbox", "slm_invoked", "latency_ms"):
+                self.assertIn(k, cls_ev["payload"])
+            self.assertEqual(cls_ev["payload"]["class"], "pedestrian")
+            self.assertEqual(cls_ev["payload"]["confidence_tier"], "FAST_IDENTIFIED")
 
 
 if __name__ == "__main__":

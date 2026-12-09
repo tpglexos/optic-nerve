@@ -12,6 +12,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
+from optic_nerve.event_emitter import EventEmitter
 from optic_nerve.slm_cortex import (
     DIST_REJECT_MIN,
     DIST_STRONG_MAX,
@@ -58,11 +59,15 @@ class TrackState:
     event_frame: Optional[int] = None
     event_slm_ms: float = 0.0
     event_reasoning: str = ""
+    total_detections: int = 0
+    last_emitted_class: Optional[str] = None
+    last_emitted_tier: Optional[str] = None
 
     def add_observation(self, frame_idx: int, obs: Dict[str, Any]) -> Tuple[str, str]:
         self.bbox = tuple(obs["bbox"])  # type: ignore[assignment]
         self.last_frame = frame_idx
         self.missed = 0
+        self.total_detections += 1
         self.history.append(obs)
         while len(self.history) > self.window_size:
             self.history.popleft()
@@ -138,6 +143,8 @@ class TemporalTracker:
         frame_idx: int,
         detections: List[Dict[str, Any]],
         cortex: Optional[OllamaSLMCortex] = None,
+        emitter: Optional[EventEmitter] = None,
+        vision_ms: float = 0.0,
     ) -> List[Dict[str, Any]]:
         matched_tracks: set[int] = set()
         matched_dets: set[int] = set()
@@ -164,7 +171,27 @@ class TemporalTracker:
             tr = self.active_tracks[tid]
             tr.age += 1
             raw_lbl, stable_lbl = tr.add_observation(frame_idx, detections[di])
-            self._maybe_resolve_track_event(tr, frame_idx, cortex)
+            just_resolved = self._maybe_resolve_track_event(tr, frame_idx, cortex)
+            if emitter is not None and tr.event_resolved:
+                cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else -1
+                cur_m = float(detections[di].get("margin_1_2", 0.0))
+                cur_tier = "LOW_SIGNAL" if cur_d1 > 4000 else tr.event_verdict
+                if just_resolved or stable_lbl != tr.last_emitted_class or cur_tier != tr.last_emitted_tier:
+                    slm_used = tr.event_provider.startswith("ollama:")
+                    lat = (tr.event_slm_ms + vision_ms) if (just_resolved and slm_used) else vision_ms
+                    emitter.emit_track_classified(
+                        frame_idx=frame_idx,
+                        track_id=tid,
+                        cls=stable_lbl,
+                        confidence_tier=cur_tier,
+                        dist_l1=cur_d1,
+                        geo60_margin=cur_m,
+                        bbox=tr.bbox,
+                        slm_invoked=bool(just_resolved and slm_used),
+                        latency_ms=lat,
+                    )
+                    tr.last_emitted_class = stable_lbl
+                    tr.last_emitted_tier = cur_tier
             frame_outputs.append({
                 "track_id": tid,
                 "age": tr.age,
@@ -188,6 +215,13 @@ class TemporalTracker:
             )
             raw_lbl, stable_lbl = tr.add_observation(frame_idx, det)
             self.active_tracks[tid] = tr
+            if emitter is not None:
+                emitter.emit_track_created(
+                    frame_idx=frame_idx,
+                    track_id=tid,
+                    bbox=tr.bbox,
+                    area_ratio=float(det.get("area_ratio", 0.0)),
+                )
             frame_outputs.append({
                 "track_id": tid,
                 "age": tr.age,
@@ -199,7 +233,16 @@ class TemporalTracker:
         for tid in [t for t, tr in self.active_tracks.items() if t not in matched_tracks and tr.last_frame != frame_idx]:
             self.active_tracks[tid].missed += 1
             if self.active_tracks[tid].missed > self.max_missed:
-                self.finished_tracks.append(self.active_tracks.pop(tid))
+                expired = self.active_tracks.pop(tid)
+                self.finished_tracks.append(expired)
+                if emitter is not None:
+                    emitter.emit_track_lost(
+                        frame_idx=frame_idx,
+                        track_id=expired.track_id,
+                        final_class=expired.last_stable_label or "unknown",
+                        duration_frames=max(1, expired.last_frame - expired.first_frame + 1),
+                        total_detections=expired.total_detections,
+                    )
 
         return frame_outputs
 
@@ -208,13 +251,13 @@ class TemporalTracker:
         tr: TrackState,
         frame_idx: int,
         cortex: Optional[OllamaSLMCortex],
-    ) -> None:
+    ) -> bool:
         if tr.event_resolved or tr.age < self.mature_frames:
-            return
+            return False
         dists = [int(h["top_3"][0]["dist_l1"]) for h in tr.history if h.get("top_3")]
         margins = [float(h.get("margin_1_2", 0.0)) for h in tr.history]
         if not dists:
-            return
+            return False
 
         med_d = int(round(statistics.median(dists)))
         med_m = float(statistics.median(margins))
@@ -226,7 +269,7 @@ class TemporalTracker:
             tr.event_provider = "reflex_gate"
             tr.event_label = stable_lbl
             tr.event_frame = frame_idx
-            return
+            return True
 
         if med_d > DIST_REJECT_MIN:
             tr.event_resolved = True
@@ -234,7 +277,7 @@ class TemporalTracker:
             tr.event_provider = "reflex_gate"
             tr.event_label = stable_lbl
             tr.event_frame = frame_idx
-            return
+            return True
 
         if med_m < MARGIN_AMBIGUOUS_MAX:
             tr.event_resolved = True
@@ -242,7 +285,7 @@ class TemporalTracker:
             tr.event_provider = "reflex_gate"
             tr.event_label = stable_lbl
             tr.event_frame = frame_idx
-            return
+            return True
 
         tr.event_resolved = True
         tr.event_frame = frame_idx
@@ -250,7 +293,7 @@ class TemporalTracker:
             tr.event_verdict = "GRAY_ZONE"
             tr.event_provider = "no_slm"
             tr.event_label = stable_lbl
-            return
+            return True
 
         latest = dict(tr.history[-1])
         latest["candidate_id"] = tr.track_id
@@ -262,6 +305,7 @@ class TemporalTracker:
         if slm_res.get("slm_attempted", False):
             self.slm_calls_total += 1
             self.slm_ms_total += tr.event_slm_ms
+        return True
 
     def all_tracks(self) -> List[TrackState]:
         return sorted(self.finished_tracks + list(self.active_tracks.values()), key=lambda t: t.track_id)

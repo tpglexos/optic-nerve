@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import statistics
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -16,6 +17,7 @@ import numpy as np
 
 from optic_nerve._core.cue_consensus import TemporalBackgroundModel
 from optic_nerve._core.fast_retina import extract_fast_candidates
+from optic_nerve.event_emitter import EventEmitter
 from optic_nerve.geo60_adapter import Geo60_512Index, load_geo60_encoder
 from optic_nerve.slm_cortex import OllamaSLMCortex
 from optic_nerve.temporal_tracker import TemporalTracker
@@ -87,6 +89,9 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--slm", action="store_true", help="Enable optional local Ollama SLM cortex for gray-zone tracks")
     parser.add_argument("--no-slm", action="store_true", help="Disable SLM cortex (default)")
     parser.add_argument("--slm-model", default="qwen2.5:1.5b", help="Ollama model name (default: qwen2.5:1.5b)")
+    parser.add_argument("--emit-events", default=None, help="Optional JSONL event output path or '-' for stdout")
+    parser.add_argument("--node-id", default="optic-node-01", help="Edge node identifier for JSONL events")
+    parser.add_argument("--heartbeat-frames", type=int, default=50, help="Emit heartbeat every N evaluated frames (default: 50)")
     args = parser.parse_args(argv)
 
     cap = cv2.VideoCapture(args.source)
@@ -112,72 +117,99 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         writer = cv2.VideoWriter(args.out, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
 
+    emitter: Optional[EventEmitter] = (
+        EventEmitter(args.emit_events, node_id=args.node_id) if args.emit_events else None
+    )
+    log_stream = sys.stderr if args.emit_events == "-" else sys.stdout
+
     bg_model = TemporalBackgroundModel(active_diff_thresh=20, noise_floor=8)
     tracker = TemporalTracker(window_size=7, mature_frames=5, max_missed=6)
 
     idle_ms: List[float] = []
     active_ms: List[float] = []
     eval_frames = 0
+    hb_interval = max(1, int(args.heartbeat_frames))
 
-    for fidx in range(args.max_frames):
-        ok, frame = cap.read()
-        if not ok or frame is None:
-            break
+    try:
+        for fidx in range(args.max_frames):
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                break
 
-        if fidx < args.warmup_frames:
-            _ = extract_fast_candidates(
+            if fidx < args.warmup_frames:
+                _ = extract_fast_candidates(
+                    frame, max_dim=256, min_area_ratio=0.005, max_candidates=4,
+                    bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004, motion_shift=3,
+                )
+                if writer is not None:
+                    writer.write(_draw_overlay(frame, fidx, [], [], 0.0, index.disk_kib, tracker.slm_calls_total, is_warmup=True))
+                continue
+
+            eval_frames += 1
+            t0 = time.perf_counter()
+            cands = extract_fast_candidates(
                 frame, max_dim=256, min_area_ratio=0.005, max_candidates=4,
-                bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004, motion_shift=3,
+                bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004, motion_shift=4,
             )
-            if writer is not None:
-                writer.write(_draw_overlay(frame, fidx, [], [], 0.0, index.disk_kib, tracker.slm_calls_total, is_warmup=True))
-            continue
+            t_ret = (time.perf_counter() - t0) * 1000.0
 
-        eval_frames += 1
-        t0 = time.perf_counter()
-        cands = extract_fast_candidates(
-            frame, max_dim=256, min_area_ratio=0.005, max_candidates=4,
-            bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004, motion_shift=4,
-        )
-        t_ret = (time.perf_counter() - t0) * 1000.0
+            if not cands:
+                idle_ms.append(t_ret)
+                tracker.update(fidx, [], cortex=cortex, emitter=emitter, vision_ms=t_ret)
+                live_fps = 1000.0 / max(0.1, t_ret)
+                if writer is not None:
+                    writer.write(_draw_overlay(frame, fidx, [], [], live_fps, index.disk_kib, tracker.slm_calls_total))
+                frame_state = "IDLE"
+            else:
+                t1 = time.perf_counter()
+                dets: List[Dict[str, Any]] = []
+                for c in cands:
+                    vec = encoder_fn(c.mask_256)
+                    res = index.search_l1_z240(vec, top_k=3)
+                    s = c.to_summary_dict()
+                    s["top_3"] = [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res["top_k"]]
+                    s["margin_1_2"] = res["margin_1_2"]
+                    dets.append(s)
+                vis_ms = t_ret + (time.perf_counter() - t1) * 1000.0
+                active_ms.append(vis_ms)
+                live_fps = 1000.0 / max(0.1, vis_ms)
 
-        if not cands:
-            idle_ms.append(t_ret)
-            tracker.update(fidx, [], cortex=cortex)
-            if writer is not None:
-                writer.write(_draw_overlay(frame, fidx, [], [], 1000.0 / max(0.1, t_ret), index.disk_kib, tracker.slm_calls_total))
-            continue
+                updates = tracker.update(fidx, dets, cortex=cortex, emitter=emitter, vision_ms=vis_ms)
+                if writer is not None:
+                    writer.write(_draw_overlay(frame, fidx, dets, updates, live_fps, index.disk_kib, tracker.slm_calls_total))
+                frame_state = "ACTIVE"
 
-        t1 = time.perf_counter()
-        dets: List[Dict[str, Any]] = []
-        for c in cands:
-            vec = encoder_fn(c.mask_256)
-            res = index.search_l1_z240(vec, top_k=3)
-            s = c.to_summary_dict()
-            s["top_3"] = [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res["top_k"]]
-            s["margin_1_2"] = res["margin_1_2"]
-            dets.append(s)
-        vis_ms = t_ret + (time.perf_counter() - t1) * 1000.0
-        active_ms.append(vis_ms)
-
-        updates = tracker.update(fidx, dets, cortex=cortex)
+            if emitter is not None and (eval_frames % hb_interval == 0):
+                all_lat = active_ms if active_ms else idle_ms
+                med_lat = statistics.median(all_lat) if all_lat else 0.0
+                hb_fps = (1000.0 / med_lat) if med_lat > 0 else 0.0
+                emitter.emit_heartbeat(
+                    frame_idx=fidx,
+                    state=frame_state,
+                    active_tracks=len(tracker.active_tracks),
+                    fps_vision=hb_fps,
+                    idle_gate_ratio=len(idle_ms) / float(max(1, eval_frames)),
+                    slm_calls_total=tracker.slm_calls_total,
+                )
+    finally:
+        cap.release()
         if writer is not None:
-            writer.write(_draw_overlay(frame, fidx, dets, updates, 1000.0 / max(0.1, vis_ms), index.disk_kib, tracker.slm_calls_total))
-
-    cap.release()
-    if writer is not None:
-        writer.release()
+            writer.release()
+        if emitter is not None:
+            emitter.close()
 
     jstat = tracker.jitter_summary()
     med_act = statistics.median(active_ms) if active_ms else 0.0
     act_fps = (1000.0 / med_act) if med_act > 0 else 0.0
-    print(f"[Optic Nerve v0.7.1] encoder={encoder_name} | bank={index.num_items} protos ({index.disk_kib:.2f} KiB)")
-    print(f"  Frames evaluated : {eval_frames} (idle={len(idle_ms)}, active={len(active_ms)})")
-    print(f"  Active vision    : {med_act:.2f} ms median ({act_fps:.1f} FPS pure CPU)")
-    print(f"  Tracks / Jitter  : {jstat['total_tracks']} tracks ({jstat['matured_tracks']} matured) | jitter {jstat['raw_jitter_rate']:.1%} -> {jstat['stable_jitter_rate']:.1%} (-{jstat['jitter_reduction_pct']:.1f}%)")
-    print(f"  SLM calls        : {jstat['slm_calls_total']}")
+    print(f"[Optic Nerve v0.8.0] encoder={encoder_name} | bank={index.num_items} protos ({index.disk_kib:.2f} KiB)", file=log_stream)
+    print(f"  Frames evaluated : {eval_frames} (idle={len(idle_ms)}, active={len(active_ms)})", file=log_stream)
+    print(f"  Active vision    : {med_act:.2f} ms median ({act_fps:.1f} FPS pure CPU)", file=log_stream)
+    print(f"  Tracks / Jitter  : {jstat['total_tracks']} tracks ({jstat['matured_tracks']} matured) | jitter {jstat['raw_jitter_rate']:.1%} -> {jstat['stable_jitter_rate']:.1%} (-{jstat['jitter_reduction_pct']:.1f}%)", file=log_stream)
+    print(f"  SLM calls        : {jstat['slm_calls_total']}", file=log_stream)
+    if emitter is not None:
+        print(f"  Events emitted   : {emitter.events_emitted} ({emitter.bytes_written / 1024.0:.2f} KiB) -> {args.emit_events} {emitter.counts_by_type}", file=log_stream)
     if args.out:
-        print(f"  Output video     : {args.out}")
+        print(f"  Output video     : {args.out}", file=log_stream)
     return 0
 
 
