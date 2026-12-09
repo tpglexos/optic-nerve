@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "optic-nerve"
+version = "0.7.1"
+description = "Pure-CPU integer visual perception and temporal tracking front-end for Geo60-512."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=1.26",
+    "opencv-python-headless>=4.8",
+]
+
+[project.scripts]
+optic-nerve = "optic_nerve.__main__:run_cli"
+
+[tool.setuptools.packages.find]
+include = ["optic_nerve*"]
+
+[tool.setuptools.package-data]
+"optic_nerve._core" = ["*.so", "*.pyd", "*.pyi"]

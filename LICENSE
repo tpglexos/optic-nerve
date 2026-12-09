@@ -1,0 +1,36 @@
+MIT License
+
+Copyright (c) 2026 Tomás Perez Gorojovsky
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+Scope Note (Hybrid Open Wrapper / Blackbox Binary Release):
+1. Open Components (MIT): This MIT license applies exclusively to the public
+   Python wrapper (`optic_nerve/*.py`), public type stubs (`optic_nerve/_core/*.pyi`),
+   test suite (`tests/`), documentation (`README.md`), and packaging files
+   (`pyproject.toml`, `requirements.txt`).
+2. Compiled Blackbox Binaries (All Rights Reserved — Evaluation Only): The
+   precompiled native extensions in `optic_nerve/_core/*.so` (`cue_consensus`
+   and `fast_retina`) and the precomputed reference bank (`assets/cctv_bank_512.npz`)
+   remain the exclusive intellectual property of Tomás Perez Gorojovsky and are
+   provided strictly for non-commercial evaluation, testing, and reproducible
+   benchmarking. No commercial license, redistribution, or reverse-engineering
+   rights are granted for these binaries or for the proprietary Geo60-512
+   encoding engine.

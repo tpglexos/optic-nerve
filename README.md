@@ -1,0 +1,100 @@
+# Optic Nerve (`v0.7.1`)
+
+**Pure-CPU, fixed-point integer (`uint8` / Q8) visual perception and temporal tracking front-end for `Geo60-512`.**
+Runs fixed-camera motion detection, shadow suppression, shape matching, and multi-frame tracking at **72 FPS active / 720+ FPS idle** on CPU alone — no GPU, no neural networks, no `GrabCut`, and no `Watershed`.
+Designed for edge devices, embedded CCTV, and deterministic pipelines consuming a **27.5 KiB** `Geo60-512` descriptor bank (fits entirely in L1d cache).
+
+![Optic Nerve v0.7.1 CCTV Demo](assets/demo_preview.gif)
+
+> **Platform Requirements (Precompiled Binaries):** The compiled `_core` extensions (`cpython-312-x86_64-linux-gnu.so`) target **Linux `x86_64` + Python `3.12`** (pure CPU; no GPU required). Windows, macOS, ARM64, and other Python minor versions are not supported by these prebuilt `.so` binaries.
+
+---
+
+## Architecture
+
+```text
+  Fixed-Camera Frame (BGR)
+            │
+            ▼
+  ┌─────────────────────────────┐
+  │  Q8 Temporal EMA Background │ ──▶ active_frac < 0.004 ──▶ IDLE GATE (1.38 ms / 723.9 FPS, 0 calls)
+  │  + Integer Cast-Shadow Supp.│
+  └─────────────┬───────────────┘
+                │ active motion
+                ▼
+  ┌─────────────────────────────┐
+  │ 5-Lane Integer Consensus    │  chroma + luma + edge + thermal + motion (Q8 sum == 256, >> 8)
+  │ + Spatial Motion Gate (_core)│  zeros static background; rejects parked vehicles & H.264 noise
+  └─────────────┬───────────────┘
+                │ 256×256 binary silhouette(s)
+                ▼
+  ┌─────────────────────────────┐
+  │ Geo60-512 Blackbox Adapter  │  512 B uint8 in Z_240 + exact circular L1 search (0.12 ms)
+  └─────────────┬───────────────┘
+                │ Top-3 classes + margin_1_2
+                ▼
+  ┌─────────────────────────────┐
+  │ Temporal Tracker (N=7 Vote) │  centroid/IoU association + 1/dist_L1 weighted majority voting
+  └─────────────┬───────────────┘
+                │ matured track (>= 5 frames)
+                ▼
+  ┌─────────────────────────────┐
+  │ Reflex Gate / Optional SLM  │  FAST_IDENTIFIED | FAST_LOW_SIGNAL | FAST_AMBIGUOUS (0 ms)
+  └─────────────────────────────┘  Gray zone -> optional local Ollama SLM (at most 1 call/track)
+```
+
+---
+
+## Verified Benchmarks (`v0.7.1`, Pure CPU, Single Thread)
+
+Measured on real outdoor fixed-camera footage (`vtest.avi`, `768×576`, `10 FPS`) with a **strict temporal split** (`cctv_bank_512.npz` built exclusively from frames `450–780`; evaluated out-of-sample on frames `15–199`, zero data leakage) plus a 60-frame chaotic-background fixed-camera stress suite:
+
+| Metric | Measured (`v0.7.1`) | Notes |
+| :--- | ---: | :--- |
+| **Idle Gate Throughput** | **723.9 FPS** (`1.381 ms`) | `0 / 15` false alarms under cloud lighting drift + sensor noise |
+| **Active Vision Throughput (`vtest.avi`)** | **72.3 FPS** (`13.82 ms`) | `fast_retina 10.89 ms` + `Geo60-512 2.41 ms` + `L1 match 0.120 ms` |
+| **Descriptor Bank Footprint** | **27.48 KiB** disk / **32.50 KiB** RAM | `65` prototypes × `512 B uint8` (`pedestrian`, `vehicle`, `animal`) |
+| **Matured Track Accuracy (`vtest.avi`)** | **90.0%** (`9 / 10` tracks) | Out-of-sample `pedestrian` tracks (`0` persistent parked-van tracks) |
+| **Temporal Jitter Reduction** | **24.7% → 11.0%** (`-55.3%`) | `N = 7` inverse-distance weighted majority voting |
+| **SLM Gate Efficiency** | **5 calls / 185 frames** | `5 / 10` matured tracks resolved in `0 ms` by deterministic reflex gate |
+
+---
+
+## Blackbox Packaging & Geo60-512 Plugin Contract
+
+Following the blackbox release methodology of `Geo60`:
+- `optic_nerve/_core/` ships `cue_consensus` and `fast_retina` as stripped compiled native extensions (`.so`) accompanied by public `.pyi` type stubs.
+- `optic_nerve/geo60_adapter.py` treats `Geo60-512` strictly as a pluggable blackbox returning `(512,) uint8` in $\mathbb{Z}_{240}$ (`[0..239]`). Attach an external `Geo60-512` binary encoder via `--geo60-plugin module.path:callable` or `GEO60_ENCODER_ENTRYPOINT`. Without an external plugin, a deterministic public placeholder encoder is used so offline tests and CLI checks remain self-contained.
+
+---
+
+## License
+
+- **Public wrapper, CLI, tracker, adapter, stubs, and tests (`optic_nerve/*.py`, `_core/*.pyi`, `tests/`):** [MIT License](LICENSE).
+- **Compiled blackbox binaries (`optic_nerve/_core/*.so`) and precomputed bank (`assets/cctv_bank_512.npz`):** All Rights Reserved — provided strictly for non-commercial evaluation and reproducible benchmarking (see [LICENSE](LICENSE)).
+
+---
+
+## Quickstart
+
+```bash
+# 1. Install minimal dependencies (pure CPU)
+pip install -r requirements.txt
+
+# 2. Run the autonomous smoke test suite
+python3 -m tests.test_smoke
+
+# 3. Run on a fixed-camera video clip (SLM disabled by default for maximum speed)
+python3 -m optic_nerve \
+  --source path/to/camera.mp4 \
+  --bank assets/cctv_bank_512.npz \
+  --out output_annotated.mp4 \
+  --no-slm
+
+# 4. Optional: enable local Ollama SLM cortex for gray-zone tracks only
+python3 -m optic_nerve \
+  --source path/to/camera.mp4 \
+  --bank assets/cctv_bank_512.npz \
+  --out output_annotated.mp4 \
+  --slm --slm-model qwen2.5:1.5b
+```

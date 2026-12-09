@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""
+optic_nerve.temporal_tracker — Lightweight centroid + bbox-IoU temporal tracker
+with inverse-distance weighted majority voting (window N=7) and a once-per-track
+reflex / optional SLM event gate.
+"""
+from __future__ import annotations
+
+import math
+import statistics
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Deque, Dict, List, Optional, Tuple
+
+from optic_nerve.slm_cortex import (
+    DIST_REJECT_MIN,
+    DIST_STRONG_MAX,
+    MARGIN_AMBIGUOUS_MAX,
+    MARGIN_STRONG_MIN,
+    OllamaSLMCortex,
+)
+
+
+def _bbox_iou(a: Tuple[float, float, float, float], b: Tuple[float, float, float, float]) -> float:
+    ax1, ay1, aw, ah = a
+    bx1, by1, bw, bh = b
+    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+    ix2, iy2 = min(ax1 + aw, bx1 + bw), min(ay1 + ah, by1 + bh)
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    union = aw * ah + bw * bh - inter
+    return (inter / union) if union > 1e-9 else 0.0
+
+
+def _centroid_dist(a: Tuple[float, float, float, float], b: Tuple[float, float, float, float]) -> float:
+    return math.hypot((a[0] + 0.5 * a[2]) - (b[0] + 0.5 * b[2]), (a[1] + 0.5 * a[3]) - (b[1] + 0.5 * b[3]))
+
+
+@dataclass
+class TrackState:
+    track_id: int
+    bbox: Tuple[float, float, float, float]
+    first_frame: int
+    last_frame: int
+    age: int = 1
+    missed: int = 0
+    window_size: int = 7
+    history: Deque[Dict[str, Any]] = field(default_factory=deque)
+    last_raw_label: Optional[str] = None
+    last_stable_label: Optional[str] = None
+    raw_transitions: int = 0
+    raw_switches: int = 0
+    stable_transitions: int = 0
+    stable_switches: int = 0
+    event_resolved: bool = False
+    event_verdict: str = "PENDING"
+    event_provider: str = "pending"
+    event_label: str = "unknown"
+    event_frame: Optional[int] = None
+    event_slm_ms: float = 0.0
+    event_reasoning: str = ""
+
+    def add_observation(self, frame_idx: int, obs: Dict[str, Any]) -> Tuple[str, str]:
+        self.bbox = tuple(obs["bbox"])  # type: ignore[assignment]
+        self.last_frame = frame_idx
+        self.missed = 0
+        self.history.append(obs)
+        while len(self.history) > self.window_size:
+            self.history.popleft()
+
+        raw_top1 = str(obs["top_3"][0]["class"]) if obs.get("top_3") else "unknown"
+        stable_label = self.compute_stable_label()
+
+        if self.last_raw_label is not None:
+            self.raw_transitions += 1
+            if raw_top1 != self.last_raw_label:
+                self.raw_switches += 1
+        self.last_raw_label = raw_top1
+
+        if self.last_stable_label is not None:
+            self.stable_transitions += 1
+            if stable_label != self.last_stable_label:
+                self.stable_switches += 1
+        self.last_stable_label = stable_label
+        return raw_top1, stable_label
+
+    def compute_stable_label(self) -> str:
+        weights: Dict[str, float] = {}
+        for h in self.history:
+            top3 = h.get("top_3", [])
+            if not top3:
+                continue
+            cls = str(top3[0]["class"])
+            d1 = max(100.0, float(top3[0]["dist_l1"]))
+            weights[cls] = weights.get(cls, 0.0) + (1000.0 / d1)
+        return max(weights.items(), key=lambda kv: kv[1])[0] if weights else "unknown"
+
+    def summary_dict(self) -> Dict[str, Any]:
+        dists = [int(h["top_3"][0]["dist_l1"]) for h in self.history if h.get("top_3")]
+        margins = [float(h.get("margin_1_2", 0.0)) for h in self.history]
+        return {
+            "track_id": self.track_id,
+            "first_frame": self.first_frame,
+            "last_frame": self.last_frame,
+            "age_frames": self.age,
+            "stable_label": self.last_stable_label or "unknown",
+            "median_dist_l1": round(statistics.median(dists), 1) if dists else -1,
+            "median_margin": round(statistics.median(margins), 4) if margins else 0.0,
+            "raw_switches": self.raw_switches,
+            "stable_switches": self.stable_switches,
+            "event_verdict": self.event_verdict,
+            "event_provider": self.event_provider,
+            "event_slm_ms": round(self.event_slm_ms, 2),
+        }
+
+
+class TemporalTracker:
+    def __init__(
+        self,
+        window_size: int = 7,
+        mature_frames: int = 5,
+        max_missed: int = 6,
+        max_centroid_dist: float = 0.14,
+        min_iou_or_dist_ok: float = 0.05,
+    ) -> None:
+        self.window_size = window_size
+        self.mature_frames = mature_frames
+        self.max_missed = max_missed
+        self.max_centroid_dist = max_centroid_dist
+        self.min_iou_or_dist_ok = min_iou_or_dist_ok
+        self._next_id = 1
+        self.active_tracks: Dict[int, TrackState] = {}
+        self.finished_tracks: List[TrackState] = []
+        self.slm_calls_total = 0
+        self.slm_ms_total = 0.0
+
+    def update(
+        self,
+        frame_idx: int,
+        detections: List[Dict[str, Any]],
+        cortex: Optional[OllamaSLMCortex] = None,
+    ) -> List[Dict[str, Any]]:
+        matched_tracks: set[int] = set()
+        matched_dets: set[int] = set()
+        pairs: List[Tuple[float, int, int]] = []
+
+        for tid, tr in self.active_tracks.items():
+            for di, det in enumerate(detections):
+                dbbox = tuple(det["bbox"])
+                cdist = _centroid_dist(tr.bbox, dbbox)  # type: ignore[arg-type]
+                iou = _bbox_iou(tr.bbox, dbbox)  # type: ignore[arg-type]
+                if cdist <= self.max_centroid_dist or iou >= self.min_iou_or_dist_ok:
+                    pairs.append(((2.0 * iou) + max(0.0, 1.0 - cdist / self.max_centroid_dist), tid, di))
+
+        pairs.sort(key=lambda t: t[0], reverse=True)
+        assignments: List[Tuple[int, int]] = []
+        for _score, tid, di in pairs:
+            if tid not in matched_tracks and di not in matched_dets:
+                matched_tracks.add(tid)
+                matched_dets.add(di)
+                assignments.append((tid, di))
+
+        frame_outputs: List[Dict[str, Any]] = []
+        for tid, di in assignments:
+            tr = self.active_tracks[tid]
+            tr.age += 1
+            raw_lbl, stable_lbl = tr.add_observation(frame_idx, detections[di])
+            self._maybe_resolve_track_event(tr, frame_idx, cortex)
+            frame_outputs.append({
+                "track_id": tid,
+                "age": tr.age,
+                "raw_label": raw_lbl,
+                "stable_label": stable_lbl,
+                "event_verdict": tr.event_verdict,
+            })
+
+        for di, det in enumerate(detections):
+            if di in matched_dets:
+                continue
+            tid = self._next_id
+            self._next_id += 1
+            tr = TrackState(
+                track_id=tid,
+                bbox=tuple(det["bbox"]),  # type: ignore[assignment]
+                first_frame=frame_idx,
+                last_frame=frame_idx,
+                age=1,
+                window_size=self.window_size,
+            )
+            raw_lbl, stable_lbl = tr.add_observation(frame_idx, det)
+            self.active_tracks[tid] = tr
+            frame_outputs.append({
+                "track_id": tid,
+                "age": tr.age,
+                "raw_label": raw_lbl,
+                "stable_label": stable_lbl,
+                "event_verdict": tr.event_verdict,
+            })
+
+        for tid in [t for t, tr in self.active_tracks.items() if t not in matched_tracks and tr.last_frame != frame_idx]:
+            self.active_tracks[tid].missed += 1
+            if self.active_tracks[tid].missed > self.max_missed:
+                self.finished_tracks.append(self.active_tracks.pop(tid))
+
+        return frame_outputs
+
+    def _maybe_resolve_track_event(
+        self,
+        tr: TrackState,
+        frame_idx: int,
+        cortex: Optional[OllamaSLMCortex],
+    ) -> None:
+        if tr.event_resolved or tr.age < self.mature_frames:
+            return
+        dists = [int(h["top_3"][0]["dist_l1"]) for h in tr.history if h.get("top_3")]
+        margins = [float(h.get("margin_1_2", 0.0)) for h in tr.history]
+        if not dists:
+            return
+
+        med_d = int(round(statistics.median(dists)))
+        med_m = float(statistics.median(margins))
+        stable_lbl = tr.compute_stable_label()
+
+        if med_d < DIST_STRONG_MAX and med_m >= MARGIN_STRONG_MIN:
+            tr.event_resolved = True
+            tr.event_verdict = "FAST_IDENTIFIED"
+            tr.event_provider = "reflex_gate"
+            tr.event_label = stable_lbl
+            tr.event_frame = frame_idx
+            return
+
+        if med_d > DIST_REJECT_MIN:
+            tr.event_resolved = True
+            tr.event_verdict = "FAST_LOW_SIGNAL"
+            tr.event_provider = "reflex_gate"
+            tr.event_label = stable_lbl
+            tr.event_frame = frame_idx
+            return
+
+        if med_m < MARGIN_AMBIGUOUS_MAX:
+            tr.event_resolved = True
+            tr.event_verdict = "FAST_AMBIGUOUS"
+            tr.event_provider = "reflex_gate"
+            tr.event_label = stable_lbl
+            tr.event_frame = frame_idx
+            return
+
+        tr.event_resolved = True
+        tr.event_frame = frame_idx
+        if cortex is None:
+            tr.event_verdict = "GRAY_ZONE"
+            tr.event_provider = "no_slm"
+            tr.event_label = stable_lbl
+            return
+
+        latest = dict(tr.history[-1])
+        latest["candidate_id"] = tr.track_id
+        latest["margin_1_2"] = round(med_m, 4)
+        slm_res = cortex.evaluate_scene({"image_id": f"track_{tr.track_id}_f{frame_idx}", "num_candidates": 1, "candidates": [latest]})
+        tr.event_verdict = str(slm_res.get("verdict", "AMBIGUOUS"))
+        tr.event_provider = str(slm_res.get("provider", "unknown"))
+        tr.event_slm_ms = float(slm_res.get("latency_ms", 0.0))
+        if slm_res.get("slm_attempted", False):
+            self.slm_calls_total += 1
+            self.slm_ms_total += tr.event_slm_ms
+
+    def all_tracks(self) -> List[TrackState]:
+        return sorted(self.finished_tracks + list(self.active_tracks.values()), key=lambda t: t.track_id)
+
+    def jitter_summary(self) -> Dict[str, Any]:
+        tracks = self.all_tracks()
+        raw_sw = sum(t.raw_switches for t in tracks)
+        raw_tr = sum(t.raw_transitions for t in tracks)
+        st_sw = sum(t.stable_switches for t in tracks)
+        st_tr = sum(t.stable_transitions for t in tracks)
+        raw_rate = (raw_sw / raw_tr) if raw_tr > 0 else 0.0
+        st_rate = (st_sw / st_tr) if st_tr > 0 else 0.0
+        reduction = ((raw_rate - st_rate) / raw_rate * 100.0) if raw_rate > 0 else 0.0
+        return {
+            "total_tracks": len(tracks),
+            "matured_tracks": sum(1 for t in tracks if t.age >= self.mature_frames),
+            "raw_jitter_rate": round(raw_rate, 4),
+            "stable_jitter_rate": round(st_rate, 4),
+            "jitter_reduction_pct": round(reduction, 1),
+            "slm_calls_total": self.slm_calls_total,
+            "slm_ms_total": round(self.slm_ms_total, 2),
+        }
