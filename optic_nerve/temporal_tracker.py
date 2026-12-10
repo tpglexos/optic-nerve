@@ -62,6 +62,14 @@ class TrackState:
     total_detections: int = 0
     last_emitted_class: Optional[str] = None
     last_emitted_tier: Optional[str] = None
+    first_bbox: Optional[Tuple[float, float, float, float]] = None
+    max_travel_dist: float = 0.0
+    static_low_motion_frames: int = 0
+    is_ghost: bool = False
+
+    def __post_init__(self) -> None:
+        if self.first_bbox is None:
+            self.first_bbox = tuple(self.bbox)  # type: ignore[assignment]
 
     def add_observation(self, frame_idx: int, obs: Dict[str, Any]) -> Tuple[str, str]:
         self.bbox = tuple(obs["bbox"])  # type: ignore[assignment]
@@ -115,6 +123,7 @@ class TrackState:
             "event_verdict": self.event_verdict,
             "event_provider": self.event_provider,
             "event_slm_ms": round(self.event_slm_ms, 2),
+            "is_ghost": self.is_ghost,
         }
 
 
@@ -127,6 +136,10 @@ class TemporalTracker:
         max_centroid_dist: float = 0.14,
         min_iou_or_dist_ok: float = 0.05,
         tracking_only: bool = False,
+        ghost_static_frames: int = 16,
+        ghost_disp_thresh: float = 0.015,
+        ghost_motion_thresh: float = 2.0,
+        ghost_travel_thresh: float = 0.06,
     ) -> None:
         self.window_size = window_size
         self.mature_frames = mature_frames
@@ -134,11 +147,34 @@ class TemporalTracker:
         self.max_centroid_dist = max_centroid_dist
         self.min_iou_or_dist_ok = min_iou_or_dist_ok
         self.tracking_only = bool(tracking_only)
+        self.ghost_static_frames = max(0, int(ghost_static_frames))
+        self.ghost_disp_thresh = float(ghost_disp_thresh)
+        self.ghost_motion_thresh = float(ghost_motion_thresh)
+        self.ghost_travel_thresh = float(ghost_travel_thresh)
         self._next_id = 1
         self.active_tracks: Dict[int, TrackState] = {}
         self.finished_tracks: List[TrackState] = []
         self.slm_calls_total = 0
         self.slm_ms_total = 0.0
+        self.ghosts_expired_total = 0
+        self.ghost_bboxes_this_frame: List[Tuple[float, float, float, float]] = []
+
+    def protected_bboxes(self) -> List[Tuple[float, float, float, float]]:
+        """
+        Return bboxes of active tracks that represent real moving or paused
+        foreground objects (excluding static unmoved ghost candidates) so the
+        background model does not absorb them while they pause.
+        """
+        half_ghost = max(4, self.ghost_static_frames // 2) if self.ghost_static_frames > 0 else 999999
+        return [
+            tr.bbox
+            for tr in self.active_tracks.values()
+            if not tr.is_ghost
+            and (
+                tr.max_travel_dist >= self.ghost_travel_thresh
+                or tr.static_low_motion_frames < half_ghost
+            )
+        ]
 
     def update(
         self,
@@ -148,6 +184,7 @@ class TemporalTracker:
         emitter: Optional[EventEmitter] = None,
         vision_ms: float = 0.0,
     ) -> List[Dict[str, Any]]:
+        self.ghost_bboxes_this_frame = []
         matched_tracks: set[int] = set()
         matched_dets: set[int] = set()
         pairs: List[Tuple[float, int, int]] = []
@@ -172,8 +209,56 @@ class TemporalTracker:
         mode_tag = "tracking_only" if self.tracking_only else None
         for tid, di in assignments:
             tr = self.active_tracks[tid]
+            prev_bbox = tr.bbox
             tr.age += 1
             raw_lbl, stable_lbl = tr.add_observation(frame_idx, detections[di])
+
+            # Inter-frame delta anti-ghost check: expires newly uncovered static
+            # regions with near-zero internal motion without killing paused objects
+            # that actually entered/traveled into the scene.
+            step_disp = _centroid_dist(prev_bbox, tr.bbox)
+            travel_dist = _centroid_dist(tr.first_bbox or prev_bbox, tr.bbox)
+            if travel_dist > tr.max_travel_dist:
+                tr.max_travel_dist = travel_dist
+
+            motion_energy_raw = detections[di].get("motion_energy")
+            if motion_energy_raw is not None and self.ghost_static_frames > 0:
+                m_energy = float(motion_energy_raw)
+                if step_disp < self.ghost_disp_thresh and m_energy < self.ghost_motion_thresh:
+                    tr.static_low_motion_frames += 1
+                else:
+                    tr.static_low_motion_frames = 0
+
+                if (
+                    tr.max_travel_dist < self.ghost_travel_thresh
+                    and tr.static_low_motion_frames >= self.ghost_static_frames
+                ):
+                    tr.is_ghost = True
+                    tr.event_verdict = "GHOST_EXPIRED"
+                    expired_ghost = self.active_tracks.pop(tid)
+                    self.finished_tracks.append(expired_ghost)
+                    self.ghosts_expired_total += 1
+                    self.ghost_bboxes_this_frame.append(expired_ghost.bbox)
+                    if emitter is not None:
+                        emitter.emit_track_lost(
+                            frame_idx=frame_idx,
+                            track_id=expired_ghost.track_id,
+                            final_class="unclassified" if self.tracking_only else (expired_ghost.last_stable_label or "unknown"),
+                            duration_frames=max(1, expired_ghost.last_frame - expired_ghost.first_frame + 1),
+                            total_detections=expired_ghost.total_detections,
+                            mode=mode_tag,
+                        )
+                    frame_outputs.append({
+                        "track_id": tid,
+                        "age": tr.age,
+                        "raw_label": "unclassified" if self.tracking_only else raw_lbl,
+                        "stable_label": "unclassified" if self.tracking_only else stable_lbl,
+                        "event_verdict": tr.event_verdict,
+                        "bbox": tr.bbox,
+                        "is_ghost": True,
+                    })
+                    continue
+
             if self.tracking_only:
                 raw_lbl = "unclassified"
                 stable_lbl = "unclassified"
@@ -215,6 +300,8 @@ class TemporalTracker:
                 "raw_label": raw_lbl,
                 "stable_label": stable_lbl,
                 "event_verdict": tr.event_verdict,
+                "bbox": tr.bbox,
+                "is_ghost": False,
             })
 
         for di, det in enumerate(detections):
@@ -254,6 +341,8 @@ class TemporalTracker:
                 "raw_label": raw_lbl,
                 "stable_label": stable_lbl,
                 "event_verdict": tr.event_verdict,
+                "bbox": tr.bbox,
+                "is_ghost": False,
             })
 
         for tid in [t for t, tr in self.active_tracks.items() if t not in matched_tracks and tr.last_frame != frame_idx]:
@@ -279,7 +368,14 @@ class TemporalTracker:
         frame_idx: int,
         cortex: Optional[OllamaSLMCortex],
     ) -> bool:
-        if tr.event_resolved or tr.age < self.mature_frames:
+        if tr.event_resolved or tr.age < self.mature_frames or tr.is_ghost:
+            return False
+        # Hold off classification/SLM on unmoved near-zero-motion suspect ghosts
+        if (
+            self.ghost_static_frames > 0
+            and tr.max_travel_dist < self.ghost_travel_thresh
+            and tr.static_low_motion_frames >= 3
+        ):
             return False
         if self.tracking_only:
             tr.event_resolved = True
@@ -361,4 +457,5 @@ class TemporalTracker:
             "jitter_reduction_pct": round(reduction, 1),
             "slm_calls_total": self.slm_calls_total,
             "slm_ms_total": round(self.slm_ms_total, 2),
+            "ghosts_expired_total": self.ghosts_expired_total,
         }

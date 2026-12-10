@@ -18,10 +18,11 @@ from optic_nerve.geo60_adapter import (
     is_tracking_only_provider,
     load_geo60_encoder,
 )
+from optic_nerve.outdoor_guard import OutdoorMotionGuard, bg_lr_to_motion_shift
 from optic_nerve.slm_cortex import OllamaSLMCortex
 from optic_nerve.temporal_tracker import TemporalTracker, TrackState
 
-__version__ = "0.8.1"
+__version__ = "0.8.2"
 
 __all__ = [
     "__version__",
@@ -42,6 +43,8 @@ __all__ = [
     "Geo60_512Index",
     "is_tracking_only_provider",
     "load_geo60_encoder",
+    "OutdoorMotionGuard",
+    "bg_lr_to_motion_shift",
     "OllamaSLMCortex",
     "TemporalTracker",
     "TrackState",

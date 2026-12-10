@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CLI entrypoint for Optic Nerve v0.8.1:
+CLI entrypoint for Optic Nerve v0.8.2:
     python -m optic_nerve --source <video.mp4|avi> [--bank <bank.npz>] [--geo60-plugin <spec>] [--out <out.mp4>] [--no-slm]
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ from optic_nerve.geo60_adapter import (
     is_tracking_only_provider,
     load_geo60_encoder,
 )
+from optic_nerve.outdoor_guard import OutdoorMotionGuard
 from optic_nerve.slm_cortex import OllamaSLMCortex
 from optic_nerve.temporal_tracker import TemporalTracker
 
@@ -68,7 +69,9 @@ def _draw_overlay(
     cv2.putText(vis, hud, (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 240, 245), 1, cv2.LINE_AA)
 
     for det, tu in zip(dets, track_updates):
-        bx, by, bw, bh = det["bbox"]
+        if tu.get("is_ghost"):
+            continue
+        bx, by, bw, bh = tu.get("bbox", det["bbox"])
         x1, y1 = max(0, int(round(bx * w))), max(34, int(round(by * h)))
         x2, y2 = min(w - 1, int(round((bx + bw) * w))), min(h - 1, int(round((by + bh) * h)))
         lbl = str(tu["stable_label"])
@@ -110,6 +113,23 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--emit-events", default=None, help="Optional JSONL event output path or '-' for stdout")
     parser.add_argument("--node-id", default="optic-node-01", help="Edge node identifier for JSONL events")
     parser.add_argument("--heartbeat-frames", type=int, default=50, help="Emit heartbeat every N evaluated frames (default: 50)")
+    parser.add_argument(
+        "--bg-lr",
+        type=float,
+        default=0.0015,
+        help="Conservative background learning rate while tracks are active (default: 0.0015)",
+    )
+    parser.add_argument(
+        "--ghost-static-frames",
+        type=int,
+        default=16,
+        help="Frames of immobile centroid + near-zero inter-frame delta before expiring a ghost blob (0=off, default: 16)",
+    )
+    parser.add_argument(
+        "--no-shadow-reject",
+        action="store_true",
+        help="Disable strict MOG2 (>200) cast-shadow rejection",
+    )
     args = parser.parse_args(argv)
 
     cap = cv2.VideoCapture(args.source)
@@ -156,7 +176,19 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     log_stream = sys.stderr if args.emit_events == "-" else sys.stdout
 
     bg_model = TemporalBackgroundModel(active_diff_thresh=20, noise_floor=8)
-    tracker = TemporalTracker(window_size=7, mature_frames=5, max_missed=6, tracking_only=tracking_only)
+    guard = OutdoorMotionGuard(
+        max_dim=256,
+        active_bg_lr=args.bg_lr,
+        shadow_reject=not args.no_shadow_reject,
+        enable_fg_bg_lock=True,
+    )
+    tracker = TemporalTracker(
+        window_size=7,
+        mature_frames=5,
+        max_missed=6,
+        tracking_only=tracking_only,
+        ghost_static_frames=args.ghost_static_frames,
+    )
 
     idle_ms: List[float] = []
     active_ms: List[float] = []
@@ -170,10 +202,19 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
             if not ok or frame is None:
                 break
 
+            frame_small = guard.resize_small(frame)
+
             if fidx < args.warmup_frames:
+                _ = guard.compute_frame_diff(frame_small)
+                guard.update_shadow_mask(
+                    frame_small,
+                    learning_rate=guard.select_learning_rate(is_warmup=True, has_active_tracks=False),
+                    morph=False,
+                )
                 _ = extract_fast_candidates(
                     frame, max_dim=256, min_area_ratio=0.005, max_candidates=4,
-                    bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004, motion_shift=3,
+                    bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004,
+                    motion_shift=guard.select_motion_shift(is_warmup=True, has_active_tracks=False),
                 )
                 if writer is not None:
                     writer.write(
@@ -186,13 +227,27 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
 
             eval_frames += 1
             t0 = time.perf_counter()
+            has_live = bool(tracker.active_tracks)
+            protected = tracker.protected_bboxes()
+            bg_snap = guard.snapshot_bg(bg_model) if protected else None
+            m_shift = guard.select_motion_shift(is_warmup=False, has_active_tracks=has_live)
             cands = extract_fast_candidates(
                 frame, max_dim=256, min_area_ratio=0.005, max_candidates=4,
-                bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004, motion_shift=4,
+                bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004, motion_shift=m_shift,
             )
-            t_ret = (time.perf_counter() - t0) * 1000.0
+            if bg_snap is not None:
+                guard.restore_protected_rois(bg_model, bg_snap, protected)
 
+            frame_diff = guard.compute_frame_diff(frame_small)
             if not cands:
+                # Keep MOG2 synced on idle frames at low overhead (every 4th idle frame or when cooling down)
+                if has_live or (eval_frames % 4 == 0):
+                    guard.update_shadow_mask(
+                        frame_small,
+                        learning_rate=guard.select_learning_rate(is_warmup=False, has_active_tracks=has_live),
+                        morph=False,
+                    )
+                t_ret = (time.perf_counter() - t0) * 1000.0
                 idle_ms.append(t_ret)
                 tracker.update(fidx, [], cortex=cortex, emitter=emitter, vision_ms=t_ret)
                 live_fps = 1000.0 / max(0.1, t_ret)
@@ -205,32 +260,59 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                     )
                 frame_state = "IDLE"
             else:
-                t1 = time.perf_counter()
-                dets: List[Dict[str, Any]] = []
-                for c in cands:
-                    s = c.to_summary_dict()
-                    if tracking_only or index is None:
-                        s["top_3"] = [{"class": UNCLASSIFIED_LABEL, "dist_l1": -1}]
-                        s["margin_1_2"] = 0.0
-                    else:
-                        vec = encoder_fn(c.mask_256)
-                        res = index.search_l1_z240(vec, top_k=3)
-                        s["top_3"] = [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res["top_k"]]
-                        s["margin_1_2"] = res["margin_1_2"]
-                    dets.append(s)
-                vis_ms = t_ret + (time.perf_counter() - t1) * 1000.0
-                active_ms.append(vis_ms)
-                live_fps = 1000.0 / max(0.1, vis_ms)
+                strict_fg = guard.update_shadow_mask(
+                    frame_small,
+                    learning_rate=guard.select_learning_rate(is_warmup=False, has_active_tracks=True),
+                    morph=True,
+                )
+                refined = guard.refine_candidates(
+                    cands, frame_small, frame_diff, strict_fg, bg_model, min_area_ratio=0.005,
+                )
+                t_ret = (time.perf_counter() - t0) * 1000.0
 
-                updates = tracker.update(fidx, dets, cortex=cortex, emitter=emitter, vision_ms=vis_ms)
-                if writer is not None:
-                    writer.write(
-                        _draw_overlay(
-                            frame, fidx, dets, updates, live_fps, bank_kib, tracker.slm_calls_total,
-                            tracking_only=tracking_only,
+                if not refined:
+                    idle_ms.append(t_ret)
+                    tracker.update(fidx, [], cortex=cortex, emitter=emitter, vision_ms=t_ret)
+                    live_fps = 1000.0 / max(0.1, t_ret)
+                    if writer is not None:
+                        writer.write(
+                            _draw_overlay(
+                                frame, fidx, [], [], live_fps, bank_kib, tracker.slm_calls_total,
+                                tracking_only=tracking_only,
+                            )
                         )
-                    )
-                frame_state = "ACTIVE"
+                    frame_state = "IDLE"
+                else:
+                    t1 = time.perf_counter()
+                    dets: List[Dict[str, Any]] = []
+                    for c, motion_energy in refined:
+                        s = c.to_summary_dict()
+                        s["motion_energy"] = round(motion_energy, 3)
+                        if tracking_only or index is None:
+                            s["top_3"] = [{"class": UNCLASSIFIED_LABEL, "dist_l1": -1}]
+                            s["margin_1_2"] = 0.0
+                        else:
+                            vec = encoder_fn(c.mask_256)
+                            res = index.search_l1_z240(vec, top_k=3)
+                            s["top_3"] = [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res["top_k"]]
+                            s["margin_1_2"] = res["margin_1_2"]
+                        dets.append(s)
+                    vis_ms = t_ret + (time.perf_counter() - t1) * 1000.0
+                    active_ms.append(vis_ms)
+                    live_fps = 1000.0 / max(0.1, vis_ms)
+
+                    updates = tracker.update(fidx, dets, cortex=cortex, emitter=emitter, vision_ms=vis_ms)
+                    for ghost_bbox in tracker.ghost_bboxes_this_frame:
+                        guard.heal_ghost_roi(bg_model, frame_small, ghost_bbox)
+
+                    if writer is not None:
+                        writer.write(
+                            _draw_overlay(
+                                frame, fidx, dets, updates, live_fps, bank_kib, tracker.slm_calls_total,
+                                tracking_only=tracking_only,
+                            )
+                        )
+                    frame_state = "ACTIVE"
 
             if emitter is not None and (eval_frames % hb_interval == 0):
                 all_lat = active_ms if active_ms else idle_ms

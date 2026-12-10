@@ -28,6 +28,7 @@ from optic_nerve import (
     UNCLASSIFIED_LABEL,
     EventEmitter,
     Geo60_512Index,
+    OutdoorMotionGuard,
     TemporalBackgroundModel,
     TemporalTracker,
     __version__,
@@ -164,7 +165,7 @@ class TestOpticNerveSmoke(unittest.TestCase):
             self.assertEqual(cls_ev["payload"]["confidence_tier"], "FAST_IDENTIFIED")
 
     def test_tracking_only_mode_without_plugin_emits_unclassified_and_banner(self) -> None:
-        self.assertEqual(__version__, "0.8.1")
+        self.assertEqual(__version__, "0.8.2")
 
         with tempfile.TemporaryDirectory() as tmpdir:
             vid_in = Path(tmpdir) / "in.mp4"
@@ -295,6 +296,204 @@ class TestOpticNerveSmoke(unittest.TestCase):
                 self.assertEqual(ev["payload"]["class"], expected_cls)
                 self.assertEqual(ev["payload"]["dist_l1"], 0)
                 self.assertNotIn("mode", ev["payload"])
+
+    def test_stop_and_go_no_ghost_blob_and_shadow_rejection(self) -> None:
+        """
+        Regression test ("Stop-and-Go Ghost Test") for outdoor scenes:
+          1. Stable textured outdoor background (20 frames).
+          2. Foreground rectangle (+ attached darker cast shadow) enters to center,
+             stops completely still in the center for 40 frames, then walks toward
+             the left edge for 30 frames.
+        Verifies:
+          - At the end of the sequence, the moving track near the left edge exists.
+          - ZERO persistent ghost tracks remain at the center stop coordinates.
+          - Newly-uncovered warmup ghosts with near-zero inter-frame delta expire & heal.
+          - Pure cast shadows are rejected by strict MOG2 (>200) + Lab shadow guard.
+        """
+        rng = np.random.default_rng(2026082)
+        h, w = 240, 320
+        # Greenish textured outdoor lawn background
+        bg = np.empty((h, w, 3), dtype=np.uint8)
+        bg[:, :, 0] = rng.integers(55, 80, size=(h, w), dtype=np.uint8)
+        bg[:, :, 1] = rng.integers(125, 155, size=(h, w), dtype=np.uint8)
+        bg[:, :, 2] = rng.integers(60, 85, size=(h, w), dtype=np.uint8)
+
+        rect_w, rect_h = 34, 88
+        rect_y = 76
+        center_x = 144  # center norm x ~ 0.45..0.56 (centroid ~ 0.50)
+
+        def _draw_person_with_shadow(base: np.ndarray, rx: int) -> np.ndarray:
+            frame = base.copy()
+            # Cast shadow on grass to the left of the person (0.6x luma, same hue)
+            sx1 = max(0, rx - 22)
+            sx2 = max(sx1 + 1, rx)
+            sy1 = rect_y + 18
+            sy2 = min(h, rect_y + rect_h)
+            frame[sy1:sy2, sx1:sx2] = (frame[sy1:sy2, sx1:sx2].astype(np.uint16) * 60 // 100).astype(np.uint8)
+            # High-contrast foreground person silhouette
+            cv2.rectangle(frame, (rx, rect_y), (rx + rect_w, rect_y + rect_h), (25, 30, 210), -1)
+            return frame
+
+        # Build 98-frame Stop-and-Go sequence:
+        #   0..19 : stable background (20 frames)
+        #  20..27 : enters from right into center (8 frames)
+        #  28..67 : stopped completely at center_x=144 (40 frames)
+        #  68..97 : walks toward left edge (30 frames, ending at x=24)
+        frames: list[np.ndarray] = []
+        for t in range(98):
+            if t < 20:
+                frames.append(bg.copy())
+            elif t < 28:
+                rx = int(round(256 - (t - 20) * ((256 - center_x) / 7.0)))
+                frames.append(_draw_person_with_shadow(bg, rx))
+            elif t < 68:
+                frames.append(_draw_person_with_shadow(bg, center_x))
+            else:
+                rx = max(14, center_x - (t - 67) * 4)
+                frames.append(_draw_person_with_shadow(bg, rx))
+
+        # --- Part A: Run full OutdoorMotionGuard + TemporalTracker pipeline on Stop-and-Go ---
+        bg_model = TemporalBackgroundModel(active_diff_thresh=20, noise_floor=8)
+        guard = OutdoorMotionGuard(max_dim=256, active_bg_lr=0.0015, shadow_reject=True, enable_fg_bg_lock=True)
+        tracker = TemporalTracker(window_size=7, mature_frames=5, max_missed=6, tracking_only=True, ghost_static_frames=16)
+
+        for fidx, frame in enumerate(frames):
+            fsmall = guard.resize_small(frame)
+            if fidx < 15:
+                guard.compute_frame_diff(fsmall)
+                guard.update_shadow_mask(fsmall, learning_rate=guard.select_learning_rate(is_warmup=True, has_active_tracks=False), morph=False)
+                extract_fast_candidates(
+                    frame, max_dim=256, min_area_ratio=0.005, max_candidates=4,
+                    bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004,
+                    motion_shift=guard.select_motion_shift(is_warmup=True, has_active_tracks=False),
+                )
+                continue
+
+            has_live = bool(tracker.active_tracks)
+            protected = tracker.protected_bboxes()
+            bg_snap = guard.snapshot_bg(bg_model) if protected else None
+            cands = extract_fast_candidates(
+                frame, max_dim=256, min_area_ratio=0.005, max_candidates=4,
+                bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004,
+                motion_shift=guard.select_motion_shift(is_warmup=False, has_active_tracks=has_live),
+            )
+            if bg_snap is not None:
+                guard.restore_protected_rois(bg_model, bg_snap, protected)
+            fdiff = guard.compute_frame_diff(fsmall)
+            strict_fg = guard.update_shadow_mask(
+                fsmall,
+                learning_rate=guard.select_learning_rate(is_warmup=False, has_active_tracks=bool(cands or has_live)),
+                morph=bool(cands),
+            )
+            refined = guard.refine_candidates(cands, fsmall, fdiff, strict_fg, bg_model, min_area_ratio=0.005)
+            dets = []
+            for c, me in refined:
+                s = c.to_summary_dict()
+                s["motion_energy"] = me
+                s["top_3"] = [{"class": UNCLASSIFIED_LABEL, "dist_l1": -1}]
+                s["margin_1_2"] = 0.0
+                dets.append(s)
+            tracker.update(fidx, dets, cortex=None, emitter=None, vision_ms=5.0)
+            for gbox in tracker.ghost_bboxes_this_frame:
+                guard.heal_ghost_roi(bg_model, fsmall, gbox)
+
+        active = list(tracker.active_tracks.values())
+        self.assertGreaterEqual(len(active), 1, "Moving left-side track must still be active at end of sequence")
+        left_tracks = [tr for tr in active if (tr.bbox[0] + 0.5 * tr.bbox[2]) < 0.30]
+        center_ghosts = [tr for tr in active if 0.38 <= (tr.bbox[0] + 0.5 * tr.bbox[2]) <= 0.62]
+        self.assertEqual(len(left_tracks), 1, f"Expected 1 moving track on the left, got active={[(t.track_id, t.bbox) for t in active]}")
+        self.assertEqual(len(center_ghosts), 0, f"Found persistent center ghost track(s): {[(t.track_id, t.bbox) for t in center_ghosts]}")
+
+        # Also verify end-to-end CLI with --bg-lr and --emit-events on the exact same video
+        with tempfile.TemporaryDirectory() as tmpdir:
+            vid_in = Path(tmpdir) / "stop_and_go.mp4"
+            ev_out = Path(tmpdir) / "events.jsonl"
+            writer = cv2.VideoWriter(str(vid_in), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (w, h))
+            for fr in frames:
+                writer.write(fr)
+            writer.release()
+
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                rc = run_cli([
+                    "--source", str(vid_in),
+                    "--emit-events", str(ev_out),
+                    "--max-frames", str(len(frames)),
+                    "--warmup-frames", "15",
+                    "--bg-lr", "0.0015",
+                    "--ghost-static-frames", "16",
+                    "--no-slm",
+                ])
+            self.assertEqual(rc, 0)
+            evs = [json.loads(ln) for ln in ev_out.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            # Reconstruct live tracks at end of CLI run from JSONL v1.0 stream
+            live_cli: dict[int, tuple[float, float, float, float]] = {}
+            for ev in evs:
+                et = ev["event_type"]
+                p = ev["payload"]
+                if et in ("track_created", "track_classified"):
+                    live_cli[int(p["track_id"])] = tuple(p["bbox"])
+                elif et == "track_lost":
+                    live_cli.pop(int(p["track_id"]), None)
+            cli_center_ghosts = [
+                (tid, bb) for tid, bb in live_cli.items() if 0.38 <= (bb[0] + 0.5 * bb[2]) <= 0.62
+            ]
+            self.assertEqual(len(cli_center_ghosts), 0, f"CLI left center ghost(s): {cli_center_ghosts}")
+
+        # --- Part B: Warmup-present object leaves -> newly-uncovered center ghost must expire & heal ---
+        bg2 = TemporalBackgroundModel(active_diff_thresh=20, noise_floor=8)
+        guard2 = OutdoorMotionGuard(max_dim=256, active_bg_lr=0.0015, shadow_reject=False, enable_fg_bg_lock=True)
+        tracker2 = TemporalTracker(window_size=7, mature_frames=5, max_missed=6, tracking_only=True, ghost_static_frames=12)
+
+        for t in range(55):
+            if t < 18:
+                # Object already parked at center during entire warmup!
+                frame = bg.copy()
+                cv2.rectangle(frame, (center_x, rect_y), (center_x + rect_w, rect_y + rect_h), (25, 30, 210), -1)
+            else:
+                # Object walks rapidly left, uncovering empty grass at center (classic ghost!)
+                rx = max(12, center_x - (t - 17) * 5)
+                frame = bg.copy()
+                cv2.rectangle(frame, (rx, rect_y), (rx + rect_w, rect_y + rect_h), (25, 30, 210), -1)
+
+            fsmall = guard2.resize_small(frame)
+            if t < 15:
+                guard2.compute_frame_diff(fsmall)
+                extract_fast_candidates(frame, max_dim=256, min_area_ratio=0.005, max_candidates=4, bg_model=bg2, focus_policy="FIXED_CAM", motion_shift=3)
+                continue
+
+            cands2 = extract_fast_candidates(frame, max_dim=256, min_area_ratio=0.005, max_candidates=4, bg_model=bg2, focus_policy="FIXED_CAM", motion_shift=8)
+            fdiff2 = guard2.compute_frame_diff(fsmall)
+            refined2 = guard2.refine_candidates(cands2, fsmall, fdiff2, None, bg2, min_area_ratio=0.005)
+            dets2 = []
+            for c, me in refined2:
+                s = c.to_summary_dict()
+                s["motion_energy"] = me
+                s["top_3"] = [{"class": UNCLASSIFIED_LABEL, "dist_l1": -1}]
+                s["margin_1_2"] = 0.0
+                dets2.append(s)
+            tracker2.update(t, dets2, cortex=None, emitter=None, vision_ms=5.0)
+            for gbox in tracker2.ghost_bboxes_this_frame:
+                guard2.heal_ghost_roi(bg2, fsmall, gbox)
+
+        self.assertGreaterEqual(tracker2.ghosts_expired_total, 1, "Inter-frame delta anti-ghost filter must expire uncovered warmup ghost")
+        self.assertGreaterEqual(guard2.ghost_heals_total, 1, "Expired ghost ROI must be healed into background model")
+        remaining_center_ghosts = [
+            tr for tr in tracker2.active_tracks.values() if 0.38 <= (tr.bbox[0] + 0.5 * tr.bbox[2]) <= 0.62
+        ]
+        self.assertEqual(len(remaining_center_ghosts), 0, "Zero center ghosts may persist after anti-ghost expiry")
+
+        # --- Part C: Pure cast-shadow rejection via strict MOG2 (>200) ---
+        g_shadow = OutdoorMotionGuard(max_dim=256, shadow_reject=True)
+        bg_small = g_shadow.resize_small(bg)
+        for _ in range(25):
+            g_shadow.update_shadow_mask(bg_small, learning_rate=0.05, morph=False)
+        # Cast a 0.65x darker shadow rectangle onto grass (same chromaticity)
+        shadow_frame = bg_small.copy()
+        shadow_frame[60:150, 90:160] = (shadow_frame[60:150, 90:160].astype(np.uint16) * 65 // 100).astype(np.uint8)
+        strict_shadow_mask = g_shadow.update_shadow_mask(shadow_frame, learning_rate=0.0015, morph=True)
+        self.assertIsNotNone(strict_shadow_mask)
+        shadow_fg_ratio = float((strict_shadow_mask[60:150, 90:160] > 0).mean())
+        self.assertLess(shadow_fg_ratio, 0.10, f"Strict MOG2 (>200) must discard cast shadows, got ratio={shadow_fg_ratio:.3f}")
 
 
 if __name__ == "__main__":

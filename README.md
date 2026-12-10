@@ -1,4 +1,4 @@
-# Optic Nerve (`v0.8.1`)
+# Optic Nerve (`v0.8.2`)
 
 **Pure-CPU, fixed-point integer (`uint8` / Q8) visual perception and temporal tracking front-end for `Geo60-512`.**
 Runs fixed-camera motion detection, shadow suppression, shape matching, and multi-frame tracking at **72 FPS active / 720+ FPS idle** on CPU alone — no GPU, no neural networks, no `GrabCut`, and no `Watershed`.
@@ -85,6 +85,14 @@ Out-of-the-box — when no `--geo60-plugin` is supplied (or the provided path do
     --geo60-plugin my_encoder_module:encode_mask_512 \
     --emit-events events.jsonl
   ```
+
+### Outdoor Anti-Ghosting & Cast-Shadow Hardening (`v0.8.2`)
+
+To prevent persistent *ghost blobs* and shadow-inflated bounding boxes in sunlit outdoor scenes (e.g., a person pausing and then walking away), `optic_nerve/outdoor_guard.py` and `TemporalTracker` apply three lightweight pure-CPU guards (`< 1 ms/frame` at `<= 256 px`):
+
+1. **Strict Cast-Shadow Rejection:** Runs `MOG2(detectShadows=True)` binarized strictly at `fg_mask > 200` (discarding shadow value `127` before morphology), reinforced by Lab chroma constancy to trim attached shadows and reject pure cast-shadow blobs (disable with `--no-shadow-reject`).
+2. **Conservative Active Learning Rate (`--bg-lr`, default `0.0015`):** Uses a slow adaptive learning rate + selective Q8 background protection inside live non-ghost track ROIs so a briefly stopped pedestrian is not absorbed into the background, while accelerating adaptation automatically when the scene is idle (`0` active tracks).
+3. **Inter-Frame Delta Anti-Ghost Filter (`--ghost-static-frames`, default `16`):** Tracks per-ROI grayscale `absdiff` motion energy (`mean(frame_diff[roi])`); newly uncovered static regions with near-zero internal motion and negligible travel expire cleanly (`GHOST_EXPIRED`) and heal immediately back into the background model without killing paused objects that walked into the scene.
 
 ---
 

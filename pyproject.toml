@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "optic-nerve"
-version = "0.8.1"
+version = "0.8.2"
 description = "Pure-CPU integer visual perception and temporal tracking front-end for Geo60-512."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
