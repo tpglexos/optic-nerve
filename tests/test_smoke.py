@@ -14,6 +14,9 @@ import contextlib
 import hashlib
 import io
 import json
+import math
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,6 +47,7 @@ from optic_nerve import (
     extract_fast_candidates,
     fuse_consensus,
     load_geo60_encoder,
+    project_bbox_to_ray,
 )
 from optic_nerve.__main__ import TRACKING_ONLY_BANNER, run_cli
 from optic_nerve.build_bank import build_bank, extract_object_mask, run_cli as build_bank_cli
@@ -871,6 +875,54 @@ class TestOpticNerveSmoke(unittest.TestCase):
             self.assertEqual(rep["min_inter_class_l1"], 0)
             self.assertEqual(len(rep["ambiguous_pairs"]), 1)
 
+            # Verify [WARN] when intra-class dispersion >= min_inter_class_l1 (> 0)
+            # Mix two very different geometries in `mixed_sku` while `clean_ring` has a slightly
+            # shifted ring -> intra_l1(mixed_sku) >> min_inter_l1 > 0
+            ov_dir = td / "overlap"
+            (ov_dir / "mixed_sku").mkdir(parents=True)
+            (ov_dir / "clean_ring").mkdir(parents=True)
+            cv2.imwrite(str(ov_dir / "mixed_sku" / "a_ring.png"), _make_gear_ring_rgba(160))
+            cv2.imwrite(str(ov_dir / "mixed_sku" / "b_cross.png"), _make_cross_bracket_bgr(160, dark_bg=False))
+            ring_slightly_smaller = np.zeros((160, 160, 4), dtype=np.uint8)
+            cv2.circle(ring_slightly_smaller, (80, 80), 48, (40, 180, 220, 255), -1)
+            cv2.circle(ring_slightly_smaller, (80, 80), 20, (0, 0, 0, 0), -1)
+            cv2.imwrite(str(ov_dir / "clean_ring" / "ring_s.png"), ring_slightly_smaller)
+
+            ov_buf = io.StringIO()
+            with contextlib.redirect_stdout(ov_buf):
+                rep_ov = build_bank(
+                    ov_dir,
+                    td / "overlap.npz",
+                    geo60_plugin=f"{plugin_file}:encode_mask",
+                    morph_variants=False,
+                )
+            ov_txt = ov_buf.getvalue()
+            self.assertGreater(rep_ov["min_inter_class_l1"], 0)
+            self.assertGreaterEqual(len(rep_ov["overlap_warnings"]), 1)
+            self.assertIn("[WARN]", ov_txt)
+            self.assertIn("mixed_sku", ov_txt)
+            self.assertIn("bg_diff", ov_txt)
+
+    def test_build_bank_module_cli_zero_runpy_warnings(self) -> None:
+        """
+        Verify lazy loading in `optic_nerve/__init__.py`:
+          - `python3 -B -W error -m optic_nerve.build_bank --help` exits 0 with zero warnings.
+          - Lazy attribute imports `optic_nerve.build_bank` and `optic_nerve.build_bank_from_dir` work.
+        """
+        import optic_nerve
+
+        self.assertTrue(callable(optic_nerve.build_bank_from_dir))
+        self.assertIs(optic_nerve.build_bank.build_bank, optic_nerve.build_bank_from_dir)
+        proc = subprocess.run(
+            [sys.executable, "-B", "-W", "error", "-m", "optic_nerve.build_bank", "--help"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr={proc.stderr}")
+        self.assertEqual(proc.stderr.strip(), "", f"Unexpected stderr warnings: {proc.stderr}")
+        self.assertIn("--input-dir", proc.stdout)
+
     def test_temporal_entropy_spike_hold_and_release(self) -> None:
         """
         Verify v0.8.3 Temporal Track Entropy (`H_track`, N=7):
@@ -1033,6 +1085,129 @@ class TestOpticNerveSmoke(unittest.TestCase):
                 u = tr_mgr.update(f, [det], cortex=None, emitter=None, vision_ms=3.0)
                 self.assertEqual(u[0]["stable_label"], UNKNOWN_LABEL)
                 self.assertIsNone(u[0]["locked_label"])
+
+    def test_optical_ray_projection_angular_velocity_and_entropy_spike_jsonl(self) -> None:
+        """
+        Verify v0.8.3 Pinhole Optical Ray & Kinematics JSONL v1.0 contract:
+          1. Optical center (0.5, 0.5) -> az == 0.0, el == 0.0; exact quadrant signs.
+          2. Exact sign & magnitude of `angular_vel_deg_s` under known lateral motion
+             (`[0.0, 0.0]` on first frame).
+          3. `camera_id`, `ray_azimuth_deg`, `ray_elevation_deg`, `angular_vel_deg_s`,
+             and `entropy_spike: True` propagate cleanly into JSONL v1.0 events.
+        """
+        # 1. Optical center & 4-quadrant signs (hfov=70.0, 640x480)
+        az0, el0 = project_bbox_to_ray((0.45, 0.45, 0.10, 0.10), hfov_deg=70.0, frame_width=640, frame_height=480)
+        self.assertEqual(az0, 0.0)
+        self.assertEqual(el0, 0.0)
+
+        # Top-right quadrant (cx=0.75, cy=0.25) -> az > 0, el > 0
+        az_tr, el_tr = project_bbox_to_ray((0.70, 0.20, 0.10, 0.10), hfov_deg=70.0, frame_width=640, frame_height=480)
+        self.assertGreater(az_tr, 0.0)
+        self.assertGreater(el_tr, 0.0)
+
+        # Bottom-left quadrant (cx=0.25, cy=0.75) -> az < 0, el < 0 (exact symmetry)
+        az_bl, el_bl = project_bbox_to_ray((0.20, 0.70, 0.10, 0.10), hfov_deg=70.0, frame_width=640, frame_height=480)
+        self.assertAlmostEqual(az_bl, -az_tr, places=4)
+        self.assertAlmostEqual(el_bl, -el_tr, places=4)
+
+        # Verify exact pinhole formula at right border (cx=1.0 -> +hfov/2 = +35.0 deg)
+        az_edge, _ = project_bbox_to_ray((0.95, 0.45, 0.10, 0.10), hfov_deg=70.0, frame_width=640, frame_height=480)
+        self.assertAlmostEqual(az_edge, 35.0, places=3)
+
+        # 2. Angular velocity magnitude & sign + 3. entropy_spike propagation in JSONL
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ev_path = Path(tmpdir) / "ray_events.jsonl"
+            tracker = TemporalTracker(
+                window_size=7,
+                mature_frames=5,
+                max_missed=2,
+                lock_votes=0,
+                hfov_deg=70.0,
+                frame_width=640,
+                frame_height=480,
+                fps=10.0,
+            )
+            with EventEmitter(ev_path, node_id="node-ray", camera_id="cam-north-02") as emitter:
+                # Frame 0: centered at (0.50, 0.50) -> angular_vel == [0.0, 0.0]
+                out0 = tracker.update(
+                    0,
+                    [{
+                        "bbox": [0.45, 0.45, 0.10, 0.10],
+                        "area_ratio": 0.01,
+                        "top_3": [{"class": "pedestrian", "dist_l1": 1800}],
+                        "margin_1_2": 0.30,
+                        "motion_energy": 6.0,
+                    }],
+                    emitter=emitter,
+                    vision_ms=3.0,
+                )
+                self.assertEqual(out0[0]["ray_azimuth_deg"], 0.0)
+                self.assertEqual(out0[0]["ray_elevation_deg"], 0.0)
+                self.assertEqual(out0[0]["angular_vel_deg_s"], [0.0, 0.0])
+
+                # Frame 1: shift right by +0.05 in cx (dt = 0.1 s at 10 FPS)
+                expected_az1 = math.degrees(math.atan(0.05 * 2.0 * math.tan(math.radians(35.0))))
+                expected_vaz1 = round(expected_az1 / 0.1, 4)
+                out1 = tracker.update(
+                    1,
+                    [{
+                        "bbox": [0.50, 0.45, 0.10, 0.10],
+                        "area_ratio": 0.01,
+                        "top_3": [{"class": "pedestrian", "dist_l1": 1800}],
+                        "margin_1_2": 0.30,
+                        "motion_energy": 6.0,
+                    }],
+                    emitter=emitter,
+                    vision_ms=3.0,
+                )
+                self.assertAlmostEqual(out1[0]["ray_azimuth_deg"], expected_az1, places=3)
+                self.assertGreater(out1[0]["angular_vel_deg_s"][0], 0.0)
+                self.assertAlmostEqual(out1[0]["angular_vel_deg_s"][0], expected_vaz1, places=2)
+                self.assertEqual(out1[0]["angular_vel_deg_s"][1], 0.0)
+
+                # Frames 2..4: induce label instability -> ENTROPY_SPIKE -> must emit entropy_spike=True in JSONL
+                for idx_c, cls_name in enumerate(("vehicle", "animal", "vehicle")):
+                    f = 2 + idx_c
+                    cx_left = 0.50 + (idx_c + 1) * 0.02
+                    tracker.update(
+                        f,
+                        [{
+                            "bbox": [cx_left, 0.45, 0.10, 0.10],
+                            "area_ratio": 0.01,
+                            "top_3": [{"class": cls_name, "dist_l1": 2200}],
+                            "margin_1_2": 0.20,
+                            "motion_energy": 6.0,
+                        }],
+                        emitter=emitter,
+                        vision_ms=3.0,
+                    )
+
+                # Expire track -> emits track_lost with ray fields
+                for f in (5, 6, 7, 8):
+                    tracker.update(f, [], emitter=emitter, vision_ms=1.0)
+
+            evs = [json.loads(ln) for ln in ev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            track_evs = [e for e in evs if e["event_type"] in ("track_created", "track_classified", "track_lost")]
+            self.assertGreaterEqual(len(track_evs), 3)
+
+            for ev in track_evs:
+                self.assertEqual(ev["schema_version"], SCHEMA_VERSION)
+                p = ev["payload"]
+                self.assertEqual(p["camera_id"], "cam-north-02")
+                self.assertIn("ray_azimuth_deg", p)
+                self.assertIn("ray_elevation_deg", p)
+                self.assertIn("angular_vel_deg_s", p)
+                self.assertIn("entropy_spike", p)
+                self.assertEqual(len(p["angular_vel_deg_s"]), 2)
+
+            created_ev = next(e for e in track_evs if e["event_type"] == "track_created")
+            self.assertEqual(created_ev["payload"]["angular_vel_deg_s"], [0.0, 0.0])
+            self.assertFalse(created_ev["payload"]["entropy_spike"])
+
+            spike_evs = [e for e in track_evs if e["event_type"] == "track_classified" and e["payload"]["entropy_spike"]]
+            self.assertGreaterEqual(len(spike_evs), 1, "ENTROPY_SPIKE must propagate entropy_spike=True into JSONL")
+            self.assertEqual(spike_evs[0]["payload"]["class"], "pedestrian", "Held label must remain frozen during spike")
+            self.assertGreater(spike_evs[0]["payload"]["angular_vel_deg_s"][0], 0.0)
 
 
 if __name__ == "__main__":

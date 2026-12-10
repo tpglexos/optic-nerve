@@ -30,6 +30,35 @@ from optic_nerve.slm_cortex import (
 
 ENTROPY_SPIKE_ENTER = 0.70
 ENTROPY_SPIKE_EXIT = 0.45
+DEFAULT_HFOV_DEG = 70.0
+
+
+def project_bbox_to_ray(
+    bbox: Tuple[float, float, float, float],
+    *,
+    hfov_deg: float = DEFAULT_HFOV_DEG,
+    frame_width: int = 640,
+    frame_height: int = 480,
+) -> Tuple[float, float]:
+    """
+    Pinhole optical ray projection from a normalized bounding box `(x, y, w, h)`.
+    Returns `(ray_azimuth_deg, ray_elevation_deg)`:
+      - `ray_azimuth_deg`   > 0 to the right of optical center (`cx > 0.5`)
+      - `ray_elevation_deg` > 0 above optical center (`cy < 0.5`)
+    """
+    cx = float(bbox[0]) + 0.5 * float(bbox[2])
+    cy = float(bbox[1]) + 0.5 * float(bbox[3])
+    hfov = max(1.0, min(179.0, float(hfov_deg)))
+    w = max(1, int(frame_width))
+    h = max(1, int(frame_height))
+
+    tan_half_h = math.tan(math.radians(hfov / 2.0))
+    vfov_deg = 2.0 * math.degrees(math.atan(tan_half_h * (float(h) / float(w))))
+    tan_half_v = math.tan(math.radians(vfov_deg / 2.0))
+
+    az_deg = math.degrees(math.atan((cx - 0.5) * 2.0 * tan_half_h))
+    el_deg = math.degrees(math.atan((0.5 - cy) * 2.0 * tan_half_v))
+    return round(az_deg, 4), round(el_deg, 4)
 
 
 def compute_label_shannon_entropy(labels: List[str] | Deque[str]) -> float:
@@ -110,10 +139,46 @@ class TrackState:
     track_entropy: float = 0.0
     entropy_hold: bool = False
     held_label: Optional[str] = None
+    ray_azimuth_deg: float = 0.0
+    ray_elevation_deg: float = 0.0
+    angular_vel_deg_s: Tuple[float, float] = (0.0, 0.0)
+    _has_ray: bool = False
 
     def __post_init__(self) -> None:
         if self.first_bbox is None:
             self.first_bbox = tuple(self.bbox)  # type: ignore[assignment]
+
+    def update_ray_kinematics(
+        self,
+        frame_idx: int,
+        prev_frame_idx: Optional[int],
+        *,
+        hfov_deg: float = DEFAULT_HFOV_DEG,
+        frame_width: int = 640,
+        frame_height: int = 480,
+        fps: float = 10.0,
+        dt_s: Optional[float] = None,
+    ) -> Tuple[float, float, Tuple[float, float]]:
+        """Update pinhole ray angles and angular velocity (deg/s) for this track."""
+        az, el = project_bbox_to_ray(
+            self.bbox,
+            hfov_deg=hfov_deg,
+            frame_width=frame_width,
+            frame_height=frame_height,
+        )
+        if not self._has_ray or prev_frame_idx is None:
+            vel = (0.0, 0.0)
+            self._has_ray = True
+        else:
+            dt = float(dt_s) if (dt_s is not None and dt_s > 0.0) else (max(1, frame_idx - prev_frame_idx) / max(1e-6, float(fps)))
+            vel = (
+                round((az - self.ray_azimuth_deg) / dt, 4),
+                round((el - self.ray_elevation_deg) / dt, 4),
+            )
+        self.ray_azimuth_deg = az
+        self.ray_elevation_deg = el
+        self.angular_vel_deg_s = vel
+        return az, el, vel
 
     def add_observation(
         self,
@@ -266,6 +331,10 @@ class TemporalTracker:
         recheck_interval: int = 12,
         min_confidence: float = DEFAULT_MIN_CONFIDENCE,
         max_topk_entropy: float = DEFAULT_MAX_TOPK_ENTROPY,
+        hfov_deg: float = DEFAULT_HFOV_DEG,
+        frame_width: int = 640,
+        frame_height: int = 480,
+        fps: float = 10.0,
     ) -> None:
         self.window_size = window_size
         self.mature_frames = mature_frames
@@ -283,6 +352,10 @@ class TemporalTracker:
         self.recheck_interval = max(1, int(recheck_interval))
         self.min_confidence = max(0.0, min(1.0, float(min_confidence)))
         self.max_topk_entropy = max(0.0, min(1.0, float(max_topk_entropy)))
+        self.hfov_deg = max(1.0, min(179.0, float(hfov_deg)))
+        self.frame_width = max(1, int(frame_width))
+        self.frame_height = max(1, int(frame_height))
+        self.fps = max(1e-3, float(fps))
         self._next_id = 1
         self.active_tracks: Dict[int, TrackState] = {}
         self.finished_tracks: List[TrackState] = []
@@ -351,6 +424,7 @@ class TemporalTracker:
         cortex: Optional[OllamaSLMCortex] = None,
         emitter: Optional[EventEmitter] = None,
         vision_ms: float = 0.0,
+        dt_s: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
         self.ghost_bboxes_this_frame = []
         matched_tracks: set[int] = set()
@@ -378,6 +452,8 @@ class TemporalTracker:
         for tid, di in assignments:
             tr = self.active_tracks[tid]
             prev_bbox = tr.bbox
+            prev_frame_idx = tr.last_frame
+            prev_entropy_hold = tr.entropy_hold
             tr.age += 1
             raw_lbl, stable_lbl = tr.add_observation(
                 frame_idx,
@@ -386,6 +462,16 @@ class TemporalTracker:
                 min_confidence=0.0 if self.tracking_only else self.min_confidence,
                 max_topk_entropy=1.0 if self.tracking_only else self.max_topk_entropy,
             )
+            tr.update_ray_kinematics(
+                frame_idx,
+                prev_frame_idx,
+                hfov_deg=self.hfov_deg,
+                frame_width=self.frame_width,
+                frame_height=self.frame_height,
+                fps=self.fps,
+                dt_s=dt_s,
+            )
+            is_spike = bool(tr.entropy_hold or tr.track_entropy > ENTROPY_SPIKE_ENTER)
 
             # Net-translation & inter-frame delta anti-ghost checks:
             # 1) GHOST_EXPIRED: static newly uncovered region with near-zero internal motion
@@ -437,6 +523,10 @@ class TemporalTracker:
                         duration_frames=max(1, expired_ghost.last_frame - expired_ghost.first_frame + 1),
                         total_detections=expired_ghost.total_detections,
                         mode=mode_tag,
+                        ray_azimuth_deg=expired_ghost.ray_azimuth_deg,
+                        ray_elevation_deg=expired_ghost.ray_elevation_deg,
+                        angular_vel_deg_s=expired_ghost.angular_vel_deg_s,
+                        entropy_spike=is_spike,
                     )
                 frame_outputs.append({
                     "track_id": tid,
@@ -446,6 +536,10 @@ class TemporalTracker:
                     "locked_label": tr.locked_label,
                     "track_entropy": tr.track_entropy,
                     "entropy_hold": tr.entropy_hold,
+                    "entropy_spike": is_spike,
+                    "ray_azimuth_deg": tr.ray_azimuth_deg,
+                    "ray_elevation_deg": tr.ray_elevation_deg,
+                    "angular_vel_deg_s": list(tr.angular_vel_deg_s),
                     "event_verdict": tr.event_verdict,
                     "bbox": tr.bbox,
                     "is_ghost": True,
@@ -459,12 +553,36 @@ class TemporalTracker:
                 tr.last_stable_label = UNCLASSIFIED_LABEL
                 tr.locked_label = None
             just_resolved = self._maybe_resolve_track_event(tr, frame_idx, cortex)
-            if emitter is not None and tr.event_resolved and not tr.entropy_hold:
+            just_entered_spike = (not prev_entropy_hold) and tr.entropy_hold and (not self.tracking_only)
+            if emitter is not None and just_entered_spike:
+                cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else tr.last_dist_l1
+                cur_m = float(detections[di].get("margin_1_2", 0.0))
+                conf_override = float(detections[di].get("confidence", tr.last_confidence))
+                emitter.emit_track_classified(
+                    frame_idx=frame_idx,
+                    track_id=tid,
+                    cls=stable_lbl,
+                    confidence_tier="ENTROPY_SPIKE",
+                    dist_l1=cur_d1,
+                    geo60_margin=cur_m,
+                    bbox=tr.bbox,
+                    slm_invoked=False,
+                    latency_ms=vision_ms,
+                    confidence=conf_override,
+                    mode=mode_tag,
+                    ray_azimuth_deg=tr.ray_azimuth_deg,
+                    ray_elevation_deg=tr.ray_elevation_deg,
+                    angular_vel_deg_s=tr.angular_vel_deg_s,
+                    entropy_spike=True,
+                )
+                tr.last_emitted_class = stable_lbl
+                tr.last_emitted_tier = "ENTROPY_SPIKE"
+            elif emitter is not None and tr.event_resolved and not tr.entropy_hold:
                 if self.tracking_only:
                     cur_d1 = -1
                     cur_m = 0.0
                     cur_tier = "TRACKING_ONLY"
-                    conf_override: Optional[float] = 0.0
+                    conf_override = 0.0
                 else:
                     cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else tr.last_dist_l1
                     cur_m = float(detections[di].get("margin_1_2", 0.0))
@@ -485,6 +603,10 @@ class TemporalTracker:
                         latency_ms=lat,
                         confidence=conf_override,
                         mode=mode_tag,
+                        ray_azimuth_deg=tr.ray_azimuth_deg,
+                        ray_elevation_deg=tr.ray_elevation_deg,
+                        angular_vel_deg_s=tr.angular_vel_deg_s,
+                        entropy_spike=False,
                     )
                     tr.last_emitted_class = stable_lbl
                     tr.last_emitted_tier = cur_tier
@@ -496,6 +618,10 @@ class TemporalTracker:
                 "locked_label": tr.locked_label,
                 "track_entropy": tr.track_entropy,
                 "entropy_hold": tr.entropy_hold,
+                "entropy_spike": is_spike,
+                "ray_azimuth_deg": tr.ray_azimuth_deg,
+                "ray_elevation_deg": tr.ray_elevation_deg,
+                "angular_vel_deg_s": list(tr.angular_vel_deg_s),
                 "event_verdict": "ENTROPY_SPIKE" if tr.entropy_hold else tr.event_verdict,
                 "bbox": tr.bbox,
                 "is_ghost": False,
@@ -521,6 +647,14 @@ class TemporalTracker:
                 min_confidence=0.0 if self.tracking_only else self.min_confidence,
                 max_topk_entropy=1.0 if self.tracking_only else self.max_topk_entropy,
             )
+            tr.update_ray_kinematics(
+                frame_idx,
+                None,
+                hfov_deg=self.hfov_deg,
+                frame_width=self.frame_width,
+                frame_height=self.frame_height,
+                fps=self.fps,
+            )
             if self.tracking_only:
                 raw_lbl = UNCLASSIFIED_LABEL
                 stable_lbl = UNCLASSIFIED_LABEL
@@ -538,6 +672,10 @@ class TemporalTracker:
                     label=UNCLASSIFIED_LABEL if self.tracking_only else None,
                     confidence=0.0 if self.tracking_only else None,
                     mode=mode_tag,
+                    ray_azimuth_deg=tr.ray_azimuth_deg,
+                    ray_elevation_deg=tr.ray_elevation_deg,
+                    angular_vel_deg_s=tr.angular_vel_deg_s,
+                    entropy_spike=False,
                 )
             frame_outputs.append({
                 "track_id": tid,
@@ -547,6 +685,10 @@ class TemporalTracker:
                 "locked_label": tr.locked_label,
                 "track_entropy": tr.track_entropy,
                 "entropy_hold": tr.entropy_hold,
+                "entropy_spike": False,
+                "ray_azimuth_deg": tr.ray_azimuth_deg,
+                "ray_elevation_deg": tr.ray_elevation_deg,
+                "angular_vel_deg_s": list(tr.angular_vel_deg_s),
                 "event_verdict": tr.event_verdict,
                 "bbox": tr.bbox,
                 "is_ghost": False,
@@ -565,6 +707,10 @@ class TemporalTracker:
                         duration_frames=max(1, expired.last_frame - expired.first_frame + 1),
                         total_detections=expired.total_detections,
                         mode=mode_tag,
+                        ray_azimuth_deg=expired.ray_azimuth_deg,
+                        ray_elevation_deg=expired.ray_elevation_deg,
+                        angular_vel_deg_s=expired.angular_vel_deg_s,
+                        entropy_spike=bool(expired.entropy_hold or expired.track_entropy > ENTROPY_SPIKE_ENTER),
                     )
 
         return frame_outputs

@@ -278,10 +278,21 @@ def _compute_quality_report(
                     "min_l1": pair_min,
                 })
 
+    overlap_warnings: List[Dict[str, Any]] = []
+    if min_inter_l1 is not None and min_inter_l1 > 0:
+        for row in class_stats:
+            if float(row["intra_l1_mean"]) >= float(min_inter_l1):
+                overlap_warnings.append({
+                    "class": str(row["class"]),
+                    "intra_l1_mean": float(row["intra_l1_mean"]),
+                    "min_inter_class_l1": int(min_inter_l1),
+                })
+
     return {
         "class_stats": class_stats,
         "min_inter_class_l1": min_inter_l1,
         "ambiguous_pairs": ambiguous_pairs,
+        "overlap_warnings": overlap_warnings,
     }
 
 
@@ -435,11 +446,23 @@ def build_bank(
                 f"  [WARN] Ambiguous silhouettes: '{amb['class_a']}' vs '{amb['class_b']}' "
                 f"have min inter-class L1 = {amb['min_l1']} (< {AMBIGUITY_L1_WARN_THRESH})"
             )
+        for ov in quality["overlap_warnings"]:
+            print(
+                f"  [WARN] High intra-class dispersion in '{ov['class']}': "
+                f"intra_l1_mean={ov['intra_l1_mean']:.1f} >= min_inter_class_l1={ov['min_inter_class_l1']}. "
+                "Possible mixed geometries/SKUs in one folder or imperfect silhouette crop "
+                "(e.g. light object on light background with otsu). "
+                "Separate into one folder per SKU or use --mask-mode bg_diff / --mask-mode alpha."
+            )
         if skipped_images > 0:
             print(f"  Skipped images     : {skipped_images} (below min_area={min_area} or unreadable)")
         print(f"  Output bank size   : {disk_kib:.2f} KiB -> {out_path.name}")
 
     return summary
+
+
+# Backwards-compatible alias
+build_bank_from_dir = build_bank
 
 
 def run_cli(argv: Optional[List[str]] = None) -> int:

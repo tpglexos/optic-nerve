@@ -18,7 +18,7 @@ import numpy as np
 from optic_nerve import __version__
 from optic_nerve._core.cue_consensus import TemporalBackgroundModel
 from optic_nerve._core.fast_retina import extract_fast_candidates
-from optic_nerve.event_emitter import EventEmitter
+from optic_nerve.event_emitter import DEFAULT_CAMERA_ID, EventEmitter
 from optic_nerve.geo60_adapter import (
     DEFAULT_MAX_TOPK_ENTROPY,
     DEFAULT_MIN_CONFIDENCE,
@@ -30,7 +30,7 @@ from optic_nerve.geo60_adapter import (
 )
 from optic_nerve.outdoor_guard import OutdoorMotionGuard
 from optic_nerve.slm_cortex import OllamaSLMCortex
-from optic_nerve.temporal_tracker import TemporalTracker
+from optic_nerve.temporal_tracker import DEFAULT_HFOV_DEG, TemporalTracker
 
 LABEL_COLORS = {
     "pedestrian": (60, 220, 90),
@@ -120,6 +120,13 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--slm-model", default="qwen2.5:1.5b", help="Ollama model name (default: qwen2.5:1.5b)")
     parser.add_argument("--emit-events", default=None, help="Optional JSONL event output path or '-' for stdout")
     parser.add_argument("--node-id", default="optic-node-01", help="Edge node identifier for JSONL events")
+    parser.add_argument("--camera-id", default=DEFAULT_CAMERA_ID, help=f"Camera identifier for multi-camera ray telemetry (default: {DEFAULT_CAMERA_ID})")
+    parser.add_argument(
+        "--hfov",
+        type=float,
+        default=DEFAULT_HFOV_DEG,
+        help=f"Horizontal field of view in degrees for pinhole ray projection (default: {DEFAULT_HFOV_DEG})",
+    )
     parser.add_argument("--heartbeat-frames", type=int, default=50, help="Emit heartbeat every N evaluated frames (default: 50)")
     parser.add_argument(
         "--bg-lr",
@@ -209,7 +216,7 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         writer = cv2.VideoWriter(args.out, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
 
     emitter: Optional[EventEmitter] = (
-        EventEmitter(args.emit_events, node_id=args.node_id) if args.emit_events else None
+        EventEmitter(args.emit_events, node_id=args.node_id, camera_id=args.camera_id) if args.emit_events else None
     )
     log_stream = sys.stderr if args.emit_events == "-" else sys.stdout
 
@@ -231,6 +238,10 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         recheck_interval=args.recheck_interval,
         min_confidence=args.min_confidence,
         max_topk_entropy=args.max_topk_entropy,
+        hfov_deg=args.hfov,
+        frame_width=w,
+        frame_height=h,
+        fps=fps,
     )
 
     idle_ms: List[float] = []

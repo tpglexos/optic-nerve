@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, IO, Optional, Sequence
 
 SCHEMA_VERSION = "1.0"
+DEFAULT_CAMERA_ID = "cam-01"
 
 
 class EventEmitter:
@@ -27,9 +28,11 @@ class EventEmitter:
         self,
         destination: str | Path,
         node_id: str = "optic-node-01",
+        camera_id: str = DEFAULT_CAMERA_ID,
     ) -> None:
         self.destination = str(destination)
         self.node_id = str(node_id)
+        self.camera_id = str(camera_id)
         self._owns_stream = False
         self._stream: IO[str]
         self.events_emitted: int = 0
@@ -72,6 +75,25 @@ class EventEmitter:
         self.counts_by_type[event_type] = self.counts_by_type.get(event_type, 0) + 1
         return envelope
 
+    def _attach_ray_fields(
+        self,
+        payload: Dict[str, Any],
+        *,
+        camera_id: Optional[str] = None,
+        ray_azimuth_deg: float = 0.0,
+        ray_elevation_deg: float = 0.0,
+        angular_vel_deg_s: Sequence[float] = (0.0, 0.0),
+        entropy_spike: bool = False,
+    ) -> None:
+        vel = list(angular_vel_deg_s)
+        vx = round(float(vel[0]), 4) if len(vel) >= 1 else 0.0
+        vy = round(float(vel[1]), 4) if len(vel) >= 2 else 0.0
+        payload["camera_id"] = str(camera_id if camera_id is not None else self.camera_id)
+        payload["ray_azimuth_deg"] = round(float(ray_azimuth_deg), 4)
+        payload["ray_elevation_deg"] = round(float(ray_elevation_deg), 4)
+        payload["angular_vel_deg_s"] = [vx, vy]
+        payload["entropy_spike"] = bool(entropy_spike)
+
     def emit_track_created(
         self,
         frame_idx: int,
@@ -81,12 +103,25 @@ class EventEmitter:
         label: Optional[str] = None,
         confidence: Optional[float] = None,
         mode: Optional[str] = None,
+        camera_id: Optional[str] = None,
+        ray_azimuth_deg: float = 0.0,
+        ray_elevation_deg: float = 0.0,
+        angular_vel_deg_s: Sequence[float] = (0.0, 0.0),
+        entropy_spike: bool = False,
     ) -> Dict[str, Any]:
         payload: Dict[str, Any] = {
             "track_id": int(track_id),
             "bbox": [round(float(v), 4) for v in bbox],
             "area_ratio": round(float(area_ratio), 4),
         }
+        self._attach_ray_fields(
+            payload,
+            camera_id=camera_id,
+            ray_azimuth_deg=ray_azimuth_deg,
+            ray_elevation_deg=ray_elevation_deg,
+            angular_vel_deg_s=angular_vel_deg_s,
+            entropy_spike=entropy_spike,
+        )
         if label is not None:
             payload["label"] = str(label)
         if confidence is not None:
@@ -108,6 +143,11 @@ class EventEmitter:
         latency_ms: float,
         confidence: Optional[float] = None,
         mode: Optional[str] = None,
+        camera_id: Optional[str] = None,
+        ray_azimuth_deg: float = 0.0,
+        ray_elevation_deg: float = 0.0,
+        angular_vel_deg_s: Sequence[float] = (0.0, 0.0),
+        entropy_spike: bool = False,
     ) -> Dict[str, Any]:
         conf_val = (
             round(float(confidence), 4)
@@ -126,6 +166,14 @@ class EventEmitter:
             "slm_invoked": bool(slm_invoked),
             "latency_ms": round(float(latency_ms), 2),
         }
+        self._attach_ray_fields(
+            payload,
+            camera_id=camera_id,
+            ray_azimuth_deg=ray_azimuth_deg,
+            ray_elevation_deg=ray_elevation_deg,
+            angular_vel_deg_s=angular_vel_deg_s,
+            entropy_spike=entropy_spike,
+        )
         if mode is not None:
             payload["mode"] = str(mode)
         return self._emit("track_classified", frame_idx, payload)
@@ -138,6 +186,11 @@ class EventEmitter:
         duration_frames: int,
         total_detections: int,
         mode: Optional[str] = None,
+        camera_id: Optional[str] = None,
+        ray_azimuth_deg: float = 0.0,
+        ray_elevation_deg: float = 0.0,
+        angular_vel_deg_s: Sequence[float] = (0.0, 0.0),
+        entropy_spike: bool = False,
     ) -> Dict[str, Any]:
         payload: Dict[str, Any] = {
             "track_id": int(track_id),
@@ -145,6 +198,14 @@ class EventEmitter:
             "duration_frames": int(duration_frames),
             "total_detections": int(total_detections),
         }
+        self._attach_ray_fields(
+            payload,
+            camera_id=camera_id,
+            ray_azimuth_deg=ray_azimuth_deg,
+            ray_elevation_deg=ray_elevation_deg,
+            angular_vel_deg_s=angular_vel_deg_s,
+            entropy_spike=entropy_spike,
+        )
         if mode is not None:
             payload["mode"] = str(mode)
         return self._emit("track_lost", frame_idx, payload)
