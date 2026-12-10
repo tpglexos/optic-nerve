@@ -217,9 +217,9 @@ class OutdoorMotionGuard:
         if bg_model.bg_chroma_b_q8 is not None:
             bg_model.bg_chroma_b_q8[y1:y2, x1:x2] = lab[y1:y2, x1:x2, 2].astype(np.uint16) << 8
 
-        # Also gently accelerate MOG2 convergence on the healed frame
+        # Also accelerate MOG2 convergence on the healed frame so foliage/ghosts clear immediately
         if self._mog2 is not None:
-            self._mog2.apply(frame_small, learningRate=0.05)
+            self._mog2.apply(frame_small, learningRate=0.15)
         self.ghost_heals_total += 1
 
     def _estimate_lab_shadow_ratio(

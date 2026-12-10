@@ -1,4 +1,4 @@
-# Optic Nerve (`v0.8.2`)
+# Optic Nerve (`v0.8.3`)
 
 **Pure-CPU, fixed-point integer (`uint8` / Q8) visual perception and temporal tracking front-end for `Geo60-512`.**
 Runs fixed-camera motion detection, shadow suppression, shape matching, and multi-frame tracking at **72 FPS active / 720+ FPS idle** on CPU alone — no GPU, no neural networks, no `GrabCut`, and no `Watershed`.
@@ -86,13 +86,35 @@ Out-of-the-box — when no `--geo60-plugin` is supplied (or the provided path do
     --emit-events events.jsonl
   ```
 
-### Outdoor Anti-Ghosting & Cast-Shadow Hardening (`v0.8.2`)
+### Building Custom Descriptor Banks (`python3 -m optic_nerve.build_bank`)
 
-To prevent persistent *ghost blobs* and shadow-inflated bounding boxes in sunlit outdoor scenes (e.g., a person pausing and then walking away), `optic_nerve/outdoor_guard.py` and `TemporalTracker` apply three lightweight pure-CPU guards (`< 1 ms/frame` at `<= 256 px`):
+Compile your own domain-specific `.npz` bank (industrial parts, inventory, microscopy, thermal silhouettes) from a folder organized with one immediate subfolder per class (`dataset/<class_name>/*.png|jpg`):
+
+```bash
+python3 -m optic_nerve.build_bank \
+  --input-dir ./dataset \
+  --output ./custom_bank_512.npz \
+  --geo60-plugin /path/to/plugin.py:encode_mask \
+  --mask-mode auto \
+  --morph-variants \
+  --min-area 64
+```
+
+- **Mask extraction modes (`--mask-mode`):** `alpha` (RGBA transparency), `bg_diff` (with `--bg-image <empty_bg.png>`), `otsu` (auto-polarity border check for light or dark backgrounds), or `auto` (`alpha` → `bg_diff` → `otsu`).
+- **Morphological variants (`--morph-variants`, default on):** Encodes original + `3×3` eroded + `3×3` dilated masks per sample to absorb live segmentation jitter.
+- **Quality diagnostics:** Prints per-class image/prototype counts, intra-class circular L1 dispersion, final `.npz` size in KiB, and warns (`[WARN]`) if any two distinct classes have minimum inter-class L1 distance `< 25`.
+
+### Outdoor Anti-Ghosting, Wind-Sway, Class Lock & Confidence Gate (`v0.8.2–v0.8.3`)
+
+To prevent persistent *ghost blobs*, wind-swaying foliage false alarms, class flickering, and amorphous-noise misclassifications in outdoor scenes, `optic_nerve/outdoor_guard.py`, `geo60_adapter.py`, and `TemporalTracker` apply lightweight pure-CPU guards (`< 1 ms/frame` at `<= 256 px`):
 
 1. **Strict Cast-Shadow Rejection:** Runs `MOG2(detectShadows=True)` binarized strictly at `fg_mask > 200` (discarding shadow value `127` before morphology), reinforced by Lab chroma constancy to trim attached shadows and reject pure cast-shadow blobs (disable with `--no-shadow-reject`).
 2. **Conservative Active Learning Rate (`--bg-lr`, default `0.0015`):** Uses a slow adaptive learning rate + selective Q8 background protection inside live non-ghost track ROIs so a briefly stopped pedestrian is not absorbed into the background, while accelerating adaptation automatically when the scene is idle (`0` active tracks).
-3. **Inter-Frame Delta Anti-Ghost Filter (`--ghost-static-frames`, default `16`):** Tracks per-ROI grayscale `absdiff` motion energy (`mean(frame_diff[roi])`); newly uncovered static regions with near-zero internal motion and negligible travel expire cleanly (`GHOST_EXPIRED`) and heal immediately back into the background model without killing paused objects that walked into the scene.
+3. **Inter-Frame Delta & Anti-Foliage Wind-Sway Ghost Expiry (`--ghost-static-frames 16`, `--sway-static-frames 22`):**
+   - Newly uncovered static regions with near-zero internal `absdiff` expire (`GHOST_EXPIRED`) and heal immediately into the background model.
+   - Tracks oscillating in place (wind-blown foliage/grass with high `motion_energy` but net displacement & max travel `< 0.028` for `>= 22` frames) expire as `STATIC_SWAY_GHOST` and heal immediately via `heal_ghost_roi(...)`, while objects that walked in (`max_travel_dist >= 0.05`) and paused are preserved.
+4. **Track-Level Class Lock & Temporal Entropy Hold (`--lock-votes 3`, `--recheck-interval 12`):** Once a track accumulates `3` matching confident classifications, `locked_label` is frozen and Geo60 encoder calls throttle to 1 per `12` frames (`>85%` fewer local/remote calls). Over a sliding `N = 7` label window, if normalized Shannon entropy $H_{\text{track}} > 0.70$ (`ENTROPY_SPIKE` during crossings/occlusions), the tracker freezes its last stable label and suppresses event changes / SLM wakeups until $H_{\text{track}} < 0.45$.
+5. **Confidence + Top-K Shannon Entropy Gate (`--min-confidence 0.45`, `--max-topk-entropy 0.90`):** Rejects amorphous out-of-domain silhouettes (trash, bushes, partial shadows) as `"unknown"` (zero lock votes) whenever `confidence < 0.45` or Top-5 softmin entropy ($p_i \propto e^{-d_i / \tau}$) exceeds `0.90`.
 
 ---
 

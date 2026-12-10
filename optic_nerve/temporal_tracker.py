@@ -13,6 +13,13 @@ from dataclasses import dataclass, field
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
 from optic_nerve.event_emitter import EventEmitter
+from optic_nerve.geo60_adapter import (
+    DEFAULT_MAX_TOPK_ENTROPY,
+    DEFAULT_MIN_CONFIDENCE,
+    UNCLASSIFIED_LABEL,
+    UNKNOWN_LABEL,
+    dist_l1_to_confidence,
+)
 from optic_nerve.slm_cortex import (
     DIST_REJECT_MIN,
     DIST_STRONG_MAX,
@@ -20,6 +27,33 @@ from optic_nerve.slm_cortex import (
     MARGIN_STRONG_MIN,
     OllamaSLMCortex,
 )
+
+ENTROPY_SPIKE_ENTER = 0.70
+ENTROPY_SPIKE_EXIT = 0.45
+
+
+def compute_label_shannon_entropy(labels: List[str] | Deque[str]) -> float:
+    """
+    Compute normalized Shannon entropy H_track in [0.0, 1.0] over a sliding window
+    of track labels (N=7): H = -sum(p_k * ln(p_k)) / ln(K).
+    Returns 0.0 when all labels agree (K <= 1).
+    """
+    n = len(labels)
+    if n <= 1:
+        return 0.0
+    counts: Dict[str, int] = {}
+    for lbl in labels:
+        counts[lbl] = counts.get(lbl, 0) + 1
+    k = len(counts)
+    if k <= 1:
+        return 0.0
+    h = 0.0
+    inv_n = 1.0 / float(n)
+    for c in counts.values():
+        p = c * inv_n
+        if p > 1e-12:
+            h -= p * math.log(p)
+    return round(max(0.0, min(1.0, h / math.log(float(k)))), 4)
 
 
 def _bbox_iou(a: Tuple[float, float, float, float], b: Tuple[float, float, float, float]) -> float:
@@ -64,24 +98,101 @@ class TrackState:
     last_emitted_tier: Optional[str] = None
     first_bbox: Optional[Tuple[float, float, float, float]] = None
     max_travel_dist: float = 0.0
+    net_displacement: float = 0.0
     static_low_motion_frames: int = 0
     is_ghost: bool = False
+    locked_label: Optional[str] = None
+    vote_counts: Dict[str, int] = field(default_factory=dict)
+    last_encoded_frame: int = -10**9
+    last_dist_l1: int = -1
+    last_confidence: float = 0.0
+    raw_label_window: Deque[str] = field(default_factory=deque)
+    track_entropy: float = 0.0
+    entropy_hold: bool = False
+    held_label: Optional[str] = None
 
     def __post_init__(self) -> None:
         if self.first_bbox is None:
             self.first_bbox = tuple(self.bbox)  # type: ignore[assignment]
 
-    def add_observation(self, frame_idx: int, obs: Dict[str, Any]) -> Tuple[str, str]:
+    def add_observation(
+        self,
+        frame_idx: int,
+        obs: Dict[str, Any],
+        *,
+        lock_votes: int = 3,
+        min_confidence: float = DEFAULT_MIN_CONFIDENCE,
+        max_topk_entropy: float = DEFAULT_MAX_TOPK_ENTROPY,
+    ) -> Tuple[str, str]:
         self.bbox = tuple(obs["bbox"])  # type: ignore[assignment]
         self.last_frame = frame_idx
         self.missed = 0
         self.total_detections += 1
-        self.history.append(obs)
-        while len(self.history) > self.window_size:
-            self.history.popleft()
 
-        raw_top1 = str(obs["top_3"][0]["class"]) if obs.get("top_3") else "unknown"
-        stable_label = self.compute_stable_label()
+        skipped = bool(obs.get("classification_skipped", False))
+        if skipped and self.locked_label is not None:
+            # Classification intentionally skipped on locked track; keep stable label intact
+            return self.locked_label, self.locked_label
+
+        self.last_encoded_frame = frame_idx
+        top3 = obs.get("top_3", [])
+        d1 = int(top3[0]["dist_l1"]) if top3 else -1
+        conf = float(obs["confidence"]) if "confidence" in obs and obs["confidence"] is not None else dist_l1_to_confidence(d1)
+        topk_ent = float(obs["topk_entropy"]) if "topk_entropy" in obs and obs["topk_entropy"] is not None else 0.0
+        self.last_dist_l1 = d1
+        self.last_confidence = conf
+
+        explicit_lbl = obs.get("label")
+        below_gate = (
+            bool(obs.get("below_min_confidence", False))
+            or bool(obs.get("above_max_entropy", False))
+            or (d1 >= 0 and conf < float(min_confidence))
+            or (topk_ent > float(max_topk_entropy))
+        )
+        if below_gate or explicit_lbl == UNKNOWN_LABEL:
+            raw_top1 = UNKNOWN_LABEL
+        elif explicit_lbl == UNCLASSIFIED_LABEL:
+            raw_top1 = UNCLASSIFIED_LABEL
+        elif top3:
+            raw_top1 = str(top3[0]["class"])
+        else:
+            raw_top1 = UNKNOWN_LABEL
+
+        # Temporal Track Entropy (H_track over sliding window N=window_size)
+        if raw_top1 != UNCLASSIFIED_LABEL:
+            self.raw_label_window.append(raw_top1)
+            while len(self.raw_label_window) > self.window_size:
+                self.raw_label_window.popleft()
+            self.track_entropy = compute_label_shannon_entropy(self.raw_label_window)
+
+            if not self.entropy_hold:
+                if len(self.raw_label_window) >= 3 and self.track_entropy > ENTROPY_SPIKE_ENTER:
+                    self.entropy_hold = True
+                    self.held_label = (
+                        self.locked_label
+                        or self.last_stable_label
+                        or self.compute_stable_label(min_confidence=min_confidence)
+                    )
+            else:
+                if self.track_entropy < ENTROPY_SPIKE_EXIT:
+                    self.entropy_hold = False
+                    self.held_label = None
+
+        if not below_gate and raw_top1 not in (UNKNOWN_LABEL, UNCLASSIFIED_LABEL, ""):
+            self.history.append(obs)
+            while len(self.history) > self.window_size:
+                self.history.popleft()
+            if self.locked_label is None and not self.entropy_hold:
+                self.vote_counts[raw_top1] = self.vote_counts.get(raw_top1, 0) + 1
+                if lock_votes > 0 and self.vote_counts[raw_top1] >= lock_votes:
+                    self.locked_label = raw_top1
+
+        if raw_top1 == UNCLASSIFIED_LABEL:
+            stable_label = UNCLASSIFIED_LABEL
+        elif self.entropy_hold and self.held_label is not None:
+            stable_label = self.held_label
+        else:
+            stable_label = self.locked_label if self.locked_label is not None else self.compute_stable_label(min_confidence=min_confidence)
 
         if self.last_raw_label is not None:
             self.raw_transitions += 1
@@ -96,16 +207,24 @@ class TrackState:
         self.last_stable_label = stable_label
         return raw_top1, stable_label
 
-    def compute_stable_label(self) -> str:
+    def compute_stable_label(self, min_confidence: float = 0.0) -> str:
+        if self.locked_label is not None:
+            return self.locked_label
         weights: Dict[str, float] = {}
         for h in self.history:
             top3 = h.get("top_3", [])
             if not top3:
                 continue
             cls = str(top3[0]["class"])
-            d1 = max(100.0, float(top3[0]["dist_l1"]))
+            if cls in (UNKNOWN_LABEL, UNCLASSIFIED_LABEL, ""):
+                continue
+            d1_int = int(top3[0]["dist_l1"])
+            conf = float(h["confidence"]) if "confidence" in h and h["confidence"] is not None else dist_l1_to_confidence(d1_int)
+            if h.get("below_min_confidence") or (d1_int >= 0 and conf < float(min_confidence)):
+                continue
+            d1 = max(100.0, float(d1_int))
             weights[cls] = weights.get(cls, 0.0) + (1000.0 / d1)
-        return max(weights.items(), key=lambda kv: kv[1])[0] if weights else "unknown"
+        return max(weights.items(), key=lambda kv: kv[1])[0] if weights else UNKNOWN_LABEL
 
     def summary_dict(self) -> Dict[str, Any]:
         dists = [int(h["top_3"][0]["dist_l1"]) for h in self.history if h.get("top_3")]
@@ -115,7 +234,8 @@ class TrackState:
             "first_frame": self.first_frame,
             "last_frame": self.last_frame,
             "age_frames": self.age,
-            "stable_label": self.last_stable_label or "unknown",
+            "stable_label": self.locked_label or self.last_stable_label or UNKNOWN_LABEL,
+            "locked_label": self.locked_label,
             "median_dist_l1": round(statistics.median(dists), 1) if dists else -1,
             "median_margin": round(statistics.median(margins), 4) if margins else 0.0,
             "raw_switches": self.raw_switches,
@@ -139,7 +259,13 @@ class TemporalTracker:
         ghost_static_frames: int = 16,
         ghost_disp_thresh: float = 0.015,
         ghost_motion_thresh: float = 2.0,
-        ghost_travel_thresh: float = 0.06,
+        ghost_travel_thresh: float = 0.05,
+        sway_static_frames: int = 22,
+        sway_max_travel_thresh: float = 0.028,
+        lock_votes: int = 3,
+        recheck_interval: int = 12,
+        min_confidence: float = DEFAULT_MIN_CONFIDENCE,
+        max_topk_entropy: float = DEFAULT_MAX_TOPK_ENTROPY,
     ) -> None:
         self.window_size = window_size
         self.mature_frames = mature_frames
@@ -151,28 +277,70 @@ class TemporalTracker:
         self.ghost_disp_thresh = float(ghost_disp_thresh)
         self.ghost_motion_thresh = float(ghost_motion_thresh)
         self.ghost_travel_thresh = float(ghost_travel_thresh)
+        self.sway_static_frames = max(0, int(sway_static_frames))
+        self.sway_max_travel_thresh = float(sway_max_travel_thresh)
+        self.lock_votes = max(0, int(lock_votes))
+        self.recheck_interval = max(1, int(recheck_interval))
+        self.min_confidence = max(0.0, min(1.0, float(min_confidence)))
+        self.max_topk_entropy = max(0.0, min(1.0, float(max_topk_entropy)))
         self._next_id = 1
         self.active_tracks: Dict[int, TrackState] = {}
         self.finished_tracks: List[TrackState] = []
         self.slm_calls_total = 0
         self.slm_ms_total = 0.0
         self.ghosts_expired_total = 0
+        self.sway_ghosts_expired_total = 0
         self.ghost_bboxes_this_frame: List[Tuple[float, float, float, float]] = []
+
+    def should_classify_bbox(
+        self,
+        frame_idx: int,
+        bbox: Tuple[float, float, float, float],
+    ) -> Tuple[bool, Optional[TrackState]]:
+        """
+        Lightweight geometry pre-check before invoking Geo60-512 encoder.
+        Returns `(needs_encode, matched_track)`.
+        If the bbox matches an active track with a locked class and fewer than
+        `recheck_interval` frames elapsed since its last encode, returns `(False, tr)`.
+        """
+        best_score = -1.0
+        best_tr: Optional[TrackState] = None
+        for tr in self.active_tracks.values():
+            cdist = _centroid_dist(tr.bbox, bbox)
+            iou = _bbox_iou(tr.bbox, bbox)
+            if cdist <= self.max_centroid_dist or iou >= self.min_iou_or_dist_ok:
+                score = (2.0 * iou) + max(0.0, 1.0 - cdist / self.max_centroid_dist)
+                if score > best_score:
+                    best_score = score
+                    best_tr = tr
+
+        if (
+            best_tr is not None
+            and not self.tracking_only
+            and best_tr.locked_label is not None
+            and (frame_idx - best_tr.last_encoded_frame) < self.recheck_interval
+        ):
+            return False, best_tr
+        return True, best_tr
 
     def protected_bboxes(self) -> List[Tuple[float, float, float, float]]:
         """
         Return bboxes of active tracks that represent real moving or paused
-        foreground objects (excluding static unmoved ghost candidates) so the
+        foreground objects (excluding static/swaying ghost candidates) so the
         background model does not absorb them while they pause.
         """
         half_ghost = max(4, self.ghost_static_frames // 2) if self.ghost_static_frames > 0 else 999999
+        half_sway = max(6, self.sway_static_frames // 2) if self.sway_static_frames > 0 else 999999
         return [
             tr.bbox
             for tr in self.active_tracks.values()
             if not tr.is_ghost
             and (
                 tr.max_travel_dist >= self.ghost_travel_thresh
-                or tr.static_low_motion_frames < half_ghost
+                or (
+                    tr.static_low_motion_frames < half_ghost
+                    and (tr.age < half_sway or tr.max_travel_dist >= self.sway_max_travel_thresh)
+                )
             )
         ]
 
@@ -211,16 +379,24 @@ class TemporalTracker:
             tr = self.active_tracks[tid]
             prev_bbox = tr.bbox
             tr.age += 1
-            raw_lbl, stable_lbl = tr.add_observation(frame_idx, detections[di])
+            raw_lbl, stable_lbl = tr.add_observation(
+                frame_idx,
+                detections[di],
+                lock_votes=0 if self.tracking_only else self.lock_votes,
+                min_confidence=0.0 if self.tracking_only else self.min_confidence,
+                max_topk_entropy=1.0 if self.tracking_only else self.max_topk_entropy,
+            )
 
-            # Inter-frame delta anti-ghost check: expires newly uncovered static
-            # regions with near-zero internal motion without killing paused objects
-            # that actually entered/traveled into the scene.
+            # Net-translation & inter-frame delta anti-ghost checks:
+            # 1) GHOST_EXPIRED: static newly uncovered region with near-zero internal motion
+            # 2) STATIC_SWAY_GHOST: oscillating foliage/grass with high motion_energy but zero net translation
             step_disp = _centroid_dist(prev_bbox, tr.bbox)
             travel_dist = _centroid_dist(tr.first_bbox or prev_bbox, tr.bbox)
+            tr.net_displacement = travel_dist
             if travel_dist > tr.max_travel_dist:
                 tr.max_travel_dist = travel_dist
 
+            ghost_verdict: Optional[str] = None
             motion_energy_raw = detections[di].get("motion_energy")
             if motion_energy_raw is not None and self.ghost_static_frames > 0:
                 m_energy = float(motion_energy_raw)
@@ -233,49 +409,67 @@ class TemporalTracker:
                     tr.max_travel_dist < self.ghost_travel_thresh
                     and tr.static_low_motion_frames >= self.ghost_static_frames
                 ):
-                    tr.is_ghost = True
-                    tr.event_verdict = "GHOST_EXPIRED"
-                    expired_ghost = self.active_tracks.pop(tid)
-                    self.finished_tracks.append(expired_ghost)
-                    self.ghosts_expired_total += 1
-                    self.ghost_bboxes_this_frame.append(expired_ghost.bbox)
-                    if emitter is not None:
-                        emitter.emit_track_lost(
-                            frame_idx=frame_idx,
-                            track_id=expired_ghost.track_id,
-                            final_class="unclassified" if self.tracking_only else (expired_ghost.last_stable_label or "unknown"),
-                            duration_frames=max(1, expired_ghost.last_frame - expired_ghost.first_frame + 1),
-                            total_detections=expired_ghost.total_detections,
-                            mode=mode_tag,
-                        )
-                    frame_outputs.append({
-                        "track_id": tid,
-                        "age": tr.age,
-                        "raw_label": "unclassified" if self.tracking_only else raw_lbl,
-                        "stable_label": "unclassified" if self.tracking_only else stable_lbl,
-                        "event_verdict": tr.event_verdict,
-                        "bbox": tr.bbox,
-                        "is_ghost": True,
-                    })
-                    continue
+                    ghost_verdict = "GHOST_EXPIRED"
+
+            if (
+                ghost_verdict is None
+                and self.sway_static_frames > 0
+                and tr.age >= self.sway_static_frames
+                and tr.max_travel_dist < self.sway_max_travel_thresh
+                and tr.net_displacement < self.sway_max_travel_thresh
+            ):
+                ghost_verdict = "STATIC_SWAY_GHOST"
+
+            if ghost_verdict is not None:
+                tr.is_ghost = True
+                tr.event_verdict = ghost_verdict
+                expired_ghost = self.active_tracks.pop(tid)
+                self.finished_tracks.append(expired_ghost)
+                self.ghosts_expired_total += 1
+                if ghost_verdict == "STATIC_SWAY_GHOST":
+                    self.sway_ghosts_expired_total += 1
+                self.ghost_bboxes_this_frame.append(expired_ghost.bbox)
+                if emitter is not None:
+                    emitter.emit_track_lost(
+                        frame_idx=frame_idx,
+                        track_id=expired_ghost.track_id,
+                        final_class="unclassified" if self.tracking_only else (expired_ghost.locked_label or expired_ghost.last_stable_label or UNKNOWN_LABEL),
+                        duration_frames=max(1, expired_ghost.last_frame - expired_ghost.first_frame + 1),
+                        total_detections=expired_ghost.total_detections,
+                        mode=mode_tag,
+                    )
+                frame_outputs.append({
+                    "track_id": tid,
+                    "age": tr.age,
+                    "raw_label": "unclassified" if self.tracking_only else raw_lbl,
+                    "stable_label": "unclassified" if self.tracking_only else stable_lbl,
+                    "locked_label": tr.locked_label,
+                    "track_entropy": tr.track_entropy,
+                    "entropy_hold": tr.entropy_hold,
+                    "event_verdict": tr.event_verdict,
+                    "bbox": tr.bbox,
+                    "is_ghost": True,
+                })
+                continue
 
             if self.tracking_only:
-                raw_lbl = "unclassified"
-                stable_lbl = "unclassified"
-                tr.last_raw_label = "unclassified"
-                tr.last_stable_label = "unclassified"
+                raw_lbl = UNCLASSIFIED_LABEL
+                stable_lbl = UNCLASSIFIED_LABEL
+                tr.last_raw_label = UNCLASSIFIED_LABEL
+                tr.last_stable_label = UNCLASSIFIED_LABEL
+                tr.locked_label = None
             just_resolved = self._maybe_resolve_track_event(tr, frame_idx, cortex)
-            if emitter is not None and tr.event_resolved:
+            if emitter is not None and tr.event_resolved and not tr.entropy_hold:
                 if self.tracking_only:
                     cur_d1 = -1
                     cur_m = 0.0
                     cur_tier = "TRACKING_ONLY"
                     conf_override: Optional[float] = 0.0
                 else:
-                    cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else -1
+                    cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else tr.last_dist_l1
                     cur_m = float(detections[di].get("margin_1_2", 0.0))
-                    cur_tier = "LOW_SIGNAL" if cur_d1 > 4000 else tr.event_verdict
-                    conf_override = None
+                    cur_tier = "LOW_SIGNAL" if (cur_d1 > 4000 or stable_lbl == UNKNOWN_LABEL) else tr.event_verdict
+                    conf_override = float(detections[di].get("confidence", tr.last_confidence))
                 if just_resolved or stable_lbl != tr.last_emitted_class or cur_tier != tr.last_emitted_tier:
                     slm_used = (not self.tracking_only) and tr.event_provider.startswith("ollama:")
                     lat = (tr.event_slm_ms + vision_ms) if (just_resolved and slm_used) else vision_ms
@@ -299,7 +493,10 @@ class TemporalTracker:
                 "age": tr.age,
                 "raw_label": raw_lbl,
                 "stable_label": stable_lbl,
-                "event_verdict": tr.event_verdict,
+                "locked_label": tr.locked_label,
+                "track_entropy": tr.track_entropy,
+                "entropy_hold": tr.entropy_hold,
+                "event_verdict": "ENTROPY_SPIKE" if tr.entropy_hold else tr.event_verdict,
                 "bbox": tr.bbox,
                 "is_ghost": False,
             })
@@ -317,13 +514,20 @@ class TemporalTracker:
                 age=1,
                 window_size=self.window_size,
             )
-            raw_lbl, stable_lbl = tr.add_observation(frame_idx, det)
+            raw_lbl, stable_lbl = tr.add_observation(
+                frame_idx,
+                det,
+                lock_votes=0 if self.tracking_only else self.lock_votes,
+                min_confidence=0.0 if self.tracking_only else self.min_confidence,
+                max_topk_entropy=1.0 if self.tracking_only else self.max_topk_entropy,
+            )
             if self.tracking_only:
-                raw_lbl = "unclassified"
-                stable_lbl = "unclassified"
-                tr.last_raw_label = "unclassified"
-                tr.last_stable_label = "unclassified"
-                tr.event_label = "unclassified"
+                raw_lbl = UNCLASSIFIED_LABEL
+                stable_lbl = UNCLASSIFIED_LABEL
+                tr.last_raw_label = UNCLASSIFIED_LABEL
+                tr.last_stable_label = UNCLASSIFIED_LABEL
+                tr.event_label = UNCLASSIFIED_LABEL
+                tr.locked_label = None
             self.active_tracks[tid] = tr
             if emitter is not None:
                 emitter.emit_track_created(
@@ -331,7 +535,7 @@ class TemporalTracker:
                     track_id=tid,
                     bbox=tr.bbox,
                     area_ratio=float(det.get("area_ratio", 0.0)),
-                    label="unclassified" if self.tracking_only else None,
+                    label=UNCLASSIFIED_LABEL if self.tracking_only else None,
                     confidence=0.0 if self.tracking_only else None,
                     mode=mode_tag,
                 )
@@ -340,6 +544,9 @@ class TemporalTracker:
                 "age": tr.age,
                 "raw_label": raw_lbl,
                 "stable_label": stable_lbl,
+                "locked_label": tr.locked_label,
+                "track_entropy": tr.track_entropy,
+                "entropy_hold": tr.entropy_hold,
                 "event_verdict": tr.event_verdict,
                 "bbox": tr.bbox,
                 "is_ghost": False,
@@ -368,7 +575,7 @@ class TemporalTracker:
         frame_idx: int,
         cortex: Optional[OllamaSLMCortex],
     ) -> bool:
-        if tr.event_resolved or tr.age < self.mature_frames or tr.is_ghost:
+        if tr.event_resolved or tr.age < self.mature_frames or tr.is_ghost or tr.entropy_hold:
             return False
         # Hold off classification/SLM on unmoved near-zero-motion suspect ghosts
         if (
@@ -458,4 +665,6 @@ class TemporalTracker:
             "slm_calls_total": self.slm_calls_total,
             "slm_ms_total": round(self.slm_ms_total, 2),
             "ghosts_expired_total": self.ghosts_expired_total,
+            "sway_ghosts_expired_total": self.sway_ghosts_expired_total,
+            "locked_tracks": sum(1 for t in tracks if t.locked_label is not None),
         }

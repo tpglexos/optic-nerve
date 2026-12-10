@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import math
 import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -24,7 +25,57 @@ import numpy as np
 Geo60EncoderFn = Callable[[np.ndarray], np.ndarray]
 
 UNCLASSIFIED_LABEL = "unclassified"
+UNKNOWN_LABEL = "unknown"
 TRACKING_ONLY_MODE = "tracking_only"
+DEFAULT_MIN_CONFIDENCE = 0.45
+DEFAULT_MAX_TOPK_ENTROPY = 0.90
+DEFAULT_CONFIDENCE_DIST_SCALE = 6500.0
+DEFAULT_TOPK_ENTROPY_TAU = 600.0
+
+
+def dist_l1_to_confidence(
+    dist_l1: int,
+    dist_scale: float = DEFAULT_CONFIDENCE_DIST_SCALE,
+) -> float:
+    """
+    Convert a Geo60-512 circular L1 distance into a calibrated [0.0, 1.0] confidence.
+    With default dist_scale=6500.0:
+      - dist_l1 = 0     -> 1.000
+      - dist_l1 = 2800  -> 0.569 (strong match)
+      - dist_l1 = 3575  -> 0.450 (default min_confidence gate)
+      - dist_l1 >= 6500 -> 0.000
+    """
+    if dist_l1 < 0:
+        return 0.0
+    scale = max(1.0, float(dist_scale))
+    return round(max(0.0, min(1.0, 1.0 - (float(dist_l1) / scale))), 4)
+
+
+def compute_topk_shannon_entropy(
+    dists: List[int] | List[float],
+    tau: float = DEFAULT_TOPK_ENTROPY_TAU,
+) -> float:
+    """
+    Compute normalized Shannon entropy in [0.0, 1.0] over Top-K (up to 5)
+    distinct-class L1 distances using softmin probabilities p_i ~ exp(-d_i / tau).
+      - 0.0 -> single dominant class (sharp distance separation)
+      - 1.0 -> flat uniform distribution (out-of-domain / ambiguous silhouette)
+    """
+    k = len(dists)
+    if k <= 1:
+        return 0.0
+    t = max(1.0, float(tau))
+    d0 = min(float(d) for d in dists)
+    weights = [math.exp(-max(0.0, float(d) - d0) / t) for d in dists]
+    z = sum(weights)
+    if z <= 1e-12:
+        return 1.0
+    h = 0.0
+    for w in weights:
+        p = w / z
+        if p > 1e-12:
+            h -= p * math.log(p)
+    return round(max(0.0, min(1.0, h / math.log(float(k)))), 4)
 
 
 def is_tracking_only_provider(provider_name: str) -> bool:
@@ -157,8 +208,12 @@ class Geo60_512Index:
         query_512: np.ndarray,
         top_k: int = 3,
         exclude_filename: Optional[str] = None,
+        min_confidence: float = 0.0,
+        max_topk_entropy: float = 1.0,
+        dist_scale: float = DEFAULT_CONFIDENCE_DIST_SCALE,
+        entropy_tau: float = DEFAULT_TOPK_ENTROPY_TAU,
     ) -> Dict[str, Any]:
-        """Return top-K distinct classes with exact Z_240 circular L1 distance and margin_1_2."""
+        """Return top-K distinct classes with exact Z_240 circular L1 distance, margin_1_2, confidence, and Top-5 Shannon entropy gate."""
         q_i16 = np.asarray(query_512, dtype=np.int16).reshape(1, 512)
         diff = np.abs(self.descriptors_i16 - q_i16)
         dists = np.minimum(diff, 240 - diff).sum(axis=1, dtype=np.int32)
@@ -169,20 +224,27 @@ class Geo60_512Index:
                     dists[idx] = 2**30
 
         order = np.argsort(dists, kind="mergesort")
-        top_classes: List[Dict[str, Any]] = []
+        target_k = max(int(top_k), 5)
+        top_classes_all: List[Dict[str, Any]] = []
         seen: set[str] = set()
         for idx in order:
             cls = self.class_labels[int(idx)]
             if cls in seen:
                 continue
             seen.add(cls)
-            top_classes.append({
+            d_val = int(dists[int(idx)])
+            top_classes_all.append({
                 "class": cls,
-                "dist_l1": int(dists[int(idx)]),
+                "dist_l1": d_val,
+                "confidence": dist_l1_to_confidence(d_val, dist_scale=dist_scale),
                 "exemplar": self.filenames[int(idx)],
             })
-            if len(top_classes) >= top_k:
+            if len(top_classes_all) >= target_k:
                 break
+
+        top_classes = top_classes_all[: int(top_k)]
+        top5_dists = [int(x["dist_l1"]) for x in top_classes_all[:5]]
+        topk_entropy = compute_topk_shannon_entropy(top5_dists, tau=entropy_tau)
 
         if len(top_classes) >= 2:
             d1 = float(top_classes[0]["dist_l1"])
@@ -191,7 +253,18 @@ class Geo60_512Index:
         else:
             margin_1_2 = 0.0
 
+        top1_conf = float(top_classes[0]["confidence"]) if top_classes else 0.0
+        conf_ok = bool(top_classes) and (top1_conf >= float(min_confidence))
+        entropy_ok = topk_entropy <= float(max_topk_entropy)
+        gate_passed = conf_ok and entropy_ok
+        gated_label = str(top_classes[0]["class"]) if gate_passed else UNKNOWN_LABEL
+
         return {
             "top_k": top_classes,
             "margin_1_2": round(float(margin_1_2), 4),
+            "confidence": round(top1_conf, 4),
+            "topk_entropy": topk_entropy,
+            "label": gated_label,
+            "below_min_confidence": not gate_passed,
+            "above_max_entropy": not entropy_ok,
         }

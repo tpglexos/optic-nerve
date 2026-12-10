@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CLI entrypoint for Optic Nerve v0.8.2:
+CLI entrypoint for Optic Nerve v0.8.3:
     python -m optic_nerve --source <video.mp4|avi> [--bank <bank.npz>] [--geo60-plugin <spec>] [--out <out.mp4>] [--no-slm]
 """
 from __future__ import annotations
@@ -20,7 +20,10 @@ from optic_nerve._core.cue_consensus import TemporalBackgroundModel
 from optic_nerve._core.fast_retina import extract_fast_candidates
 from optic_nerve.event_emitter import EventEmitter
 from optic_nerve.geo60_adapter import (
+    DEFAULT_MAX_TOPK_ENTROPY,
+    DEFAULT_MIN_CONFIDENCE,
     UNCLASSIFIED_LABEL,
+    UNKNOWN_LABEL,
     Geo60_512Index,
     is_tracking_only_provider,
     load_geo60_encoder,
@@ -34,6 +37,7 @@ LABEL_COLORS = {
     "vehicle": (240, 170, 40),
     "animal": (60, 140, 255),
     "unclassified": (180, 210, 230),
+    "unknown": (155, 165, 180),
 }
 
 TRACKING_ONLY_BANNER = (
@@ -81,7 +85,11 @@ def _draw_overlay(
             tag = f"#{tid} {UNCLASSIFIED_LABEL} [TRACKING_ONLY]"
         else:
             d1 = int(det["top_3"][0]["dist_l1"]) if det.get("top_3") else -1
-            if d1 > 4000:
+            if lbl == UNKNOWN_LABEL:
+                disp_verdict, col = "LOW_CONF", LABEL_COLORS["unknown"]
+            elif tu.get("locked_label"):
+                disp_verdict, col = "LOCKED", LABEL_COLORS.get(lbl, (200, 200, 200))
+            elif d1 > 4000:
                 disp_verdict, col = "LOW_SIGNAL", (145, 165, 195)
             else:
                 disp_verdict, col = str(tu["event_verdict"]), LABEL_COLORS.get(lbl, (200, 200, 200))
@@ -124,6 +132,36 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         type=int,
         default=16,
         help="Frames of immobile centroid + near-zero inter-frame delta before expiring a ghost blob (0=off, default: 16)",
+    )
+    parser.add_argument(
+        "--sway-static-frames",
+        type=int,
+        default=22,
+        help="Frames without net translation (<0.028) before expiring wind-sway foliage ghosts regardless of pixel delta (0=off, default: 22)",
+    )
+    parser.add_argument(
+        "--lock-votes",
+        type=int,
+        default=3,
+        help="Consistent confident classifications required to lock a track's class label (0=off, default: 3)",
+    )
+    parser.add_argument(
+        "--recheck-interval",
+        type=int,
+        default=12,
+        help="Frames between Geo60 encoder rechecks once a track's class is locked (default: 12)",
+    )
+    parser.add_argument(
+        "--min-confidence",
+        type=float,
+        default=DEFAULT_MIN_CONFIDENCE,
+        help=f"Minimum Geo60 confidence [0..1] to assign a bank class; below returns 'unknown' (default: {DEFAULT_MIN_CONFIDENCE})",
+    )
+    parser.add_argument(
+        "--max-topk-entropy",
+        type=float,
+        default=DEFAULT_MAX_TOPK_ENTROPY,
+        help=f"Maximum normalized Top-5 Shannon entropy [0..1]; above returns 'unknown' (default: {DEFAULT_MAX_TOPK_ENTROPY})",
     )
     parser.add_argument(
         "--no-shadow-reject",
@@ -188,11 +226,18 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         max_missed=6,
         tracking_only=tracking_only,
         ghost_static_frames=args.ghost_static_frames,
+        sway_static_frames=args.sway_static_frames,
+        lock_votes=args.lock_votes,
+        recheck_interval=args.recheck_interval,
+        min_confidence=args.min_confidence,
+        max_topk_entropy=args.max_topk_entropy,
     )
 
     idle_ms: List[float] = []
     active_ms: List[float] = []
     eval_frames = 0
+    encoder_calls_total = 0
+    encoder_skips_total = 0
     hb_interval = max(1, int(args.heartbeat_frames))
     mode_tag = "tracking_only" if tracking_only else None
 
@@ -292,10 +337,31 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                             s["top_3"] = [{"class": UNCLASSIFIED_LABEL, "dist_l1": -1}]
                             s["margin_1_2"] = 0.0
                         else:
-                            vec = encoder_fn(c.mask_256)
-                            res = index.search_l1_z240(vec, top_k=3)
-                            s["top_3"] = [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res["top_k"]]
-                            s["margin_1_2"] = res["margin_1_2"]
+                            needs_encode, matched_tr = tracker.should_classify_bbox(fidx, c.bbox_norm)
+                            if not needs_encode and matched_tr is not None and matched_tr.locked_label is not None:
+                                encoder_skips_total += 1
+                                s["classification_skipped"] = True
+                                s["label"] = matched_tr.locked_label
+                                s["confidence"] = matched_tr.last_confidence
+                                s["top_3"] = [{"class": matched_tr.locked_label, "dist_l1": matched_tr.last_dist_l1}]
+                                s["margin_1_2"] = 0.0
+                                s["below_min_confidence"] = False
+                            else:
+                                encoder_calls_total += 1
+                                vec = encoder_fn(c.mask_256)
+                                res = index.search_l1_z240(
+                                    vec,
+                                    top_k=3,
+                                    min_confidence=args.min_confidence,
+                                    max_topk_entropy=args.max_topk_entropy,
+                                )
+                                s["top_3"] = [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res["top_k"]]
+                                s["margin_1_2"] = res["margin_1_2"]
+                                s["confidence"] = res["confidence"]
+                                s["topk_entropy"] = res["topk_entropy"]
+                                s["label"] = res["label"]
+                                s["below_min_confidence"] = res["below_min_confidence"]
+                                s["above_max_entropy"] = res["above_max_entropy"]
                         dets.append(s)
                     vis_ms = t_ret + (time.perf_counter() - t1) * 1000.0
                     active_ms.append(vis_ms)
@@ -341,7 +407,11 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     print(f"[Optic Nerve v{__version__}] mode={mode_label} | encoder={encoder_name} | bank={bank_items} protos ({bank_kib:.2f} KiB)", file=log_stream)
     print(f"  Frames evaluated : {eval_frames} (idle={len(idle_ms)}, active={len(active_ms)})", file=log_stream)
     print(f"  Active vision    : {med_act:.2f} ms median ({act_fps:.1f} FPS pure CPU)", file=log_stream)
-    print(f"  Tracks / Jitter  : {jstat['total_tracks']} tracks ({jstat['matured_tracks']} matured) | jitter {jstat['raw_jitter_rate']:.1%} -> {jstat['stable_jitter_rate']:.1%} (-{jstat['jitter_reduction_pct']:.1f}%)", file=log_stream)
+    print(f"  Tracks / Jitter  : {jstat['total_tracks']} tracks ({jstat['matured_tracks']} matured, {jstat['locked_tracks']} locked) | jitter {jstat['raw_jitter_rate']:.1%} -> {jstat['stable_jitter_rate']:.1%} (-{jstat['jitter_reduction_pct']:.1f}%)", file=log_stream)
+    if not tracking_only:
+        total_enc_ops = encoder_calls_total + encoder_skips_total
+        saved_pct = (100.0 * encoder_skips_total / total_enc_ops) if total_enc_ops > 0 else 0.0
+        print(f"  Geo60 calls      : {encoder_calls_total} ({encoder_skips_total} skipped via class lock, -{saved_pct:.1f}%)", file=log_stream)
     print(f"  SLM calls        : {jstat['slm_calls_total']}", file=log_stream)
     if emitter is not None:
         print(f"  Events emitted   : {emitter.events_emitted} ({emitter.bytes_written / 1024.0:.2f} KiB) -> {args.emit_events} {emitter.counts_by_type}", file=log_stream)

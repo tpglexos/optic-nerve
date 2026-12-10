@@ -22,22 +22,31 @@ import cv2
 import numpy as np
 
 from optic_nerve import (
+    DEFAULT_MAX_TOPK_ENTROPY,
+    DEFAULT_MIN_CONFIDENCE,
+    ENTROPY_SPIKE_ENTER,
+    ENTROPY_SPIKE_EXIT,
     FOCUS_PRESETS,
     SCHEMA_VERSION,
     TRACKING_ONLY_MODE,
     UNCLASSIFIED_LABEL,
+    UNKNOWN_LABEL,
     EventEmitter,
     Geo60_512Index,
     OutdoorMotionGuard,
     TemporalBackgroundModel,
     TemporalTracker,
     __version__,
+    compute_label_shannon_entropy,
+    compute_topk_shannon_entropy,
+    dist_l1_to_confidence,
     extract_cue_lanes,
     extract_fast_candidates,
     fuse_consensus,
     load_geo60_encoder,
 )
 from optic_nerve.__main__ import TRACKING_ONLY_BANNER, run_cli
+from optic_nerve.build_bank import build_bank, extract_object_mask, run_cli as build_bank_cli
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BANK_PATH = REPO_ROOT / "assets" / "cctv_bank_512.npz"
@@ -165,7 +174,7 @@ class TestOpticNerveSmoke(unittest.TestCase):
             self.assertEqual(cls_ev["payload"]["confidence_tier"], "FAST_IDENTIFIED")
 
     def test_tracking_only_mode_without_plugin_emits_unclassified_and_banner(self) -> None:
-        self.assertEqual(__version__, "0.8.2")
+        self.assertEqual(__version__, "0.8.3")
 
         with tempfile.TemporaryDirectory() as tmpdir:
             vid_in = Path(tmpdir) / "in.mp4"
@@ -494,6 +503,536 @@ class TestOpticNerveSmoke(unittest.TestCase):
         self.assertIsNotNone(strict_shadow_mask)
         shadow_fg_ratio = float((strict_shadow_mask[60:150, 90:160] > 0).mean())
         self.assertLess(shadow_fg_ratio, 0.10, f"Strict MOG2 (>200) must discard cast shadows, got ratio={shadow_fg_ratio:.3f}")
+
+    def test_class_lock_and_encoder_call_reduction(self) -> None:
+        """
+        Verify v0.8.3 Track-Level Class Lock & Adaptive Cadence:
+          - After 3 consistent confident classifications (`lock_votes=3`), the track locks its class.
+          - Subsequent noisy frames (different class or low confidence) do NOT mutate `locked_label`.
+          - Geo60 encoder calls throttle to 1 per `recheck_interval=12` frames (>80% reduction).
+        """
+        tracker = TemporalTracker(
+            window_size=7,
+            mature_frames=5,
+            max_missed=6,
+            lock_votes=3,
+            recheck_interval=12,
+            min_confidence=0.45,
+        )
+        encode_calls = 0
+        total_frames = 50
+        for fidx in range(total_frames):
+            bbox = (0.10 + fidx * 0.01, 0.30, 0.10, 0.22)
+            needs_encode, matched = tracker.should_classify_bbox(fidx, bbox)
+            if not needs_encode and matched is not None and matched.locked_label is not None:
+                det = {
+                    "bbox": list(bbox),
+                    "area_ratio": 0.022,
+                    "classification_skipped": True,
+                    "label": matched.locked_label,
+                    "confidence": matched.last_confidence,
+                    "top_3": [{"class": matched.locked_label, "dist_l1": matched.last_dist_l1}],
+                    "margin_1_2": 0.0,
+                    "motion_energy": 8.0,
+                }
+            else:
+                encode_calls += 1
+                # First 3 encodes -> confident "pedestrian"; later rechecks inject noisy "vehicle" / low-conf!
+                if encode_calls <= 3:
+                    cls_name, d1, conf = "pedestrian", 1700, dist_l1_to_confidence(1700)
+                else:
+                    cls_name, d1, conf = "vehicle", 1900, dist_l1_to_confidence(1900)
+                det = {
+                    "bbox": list(bbox),
+                    "area_ratio": 0.022,
+                    "label": cls_name,
+                    "confidence": conf,
+                    "below_min_confidence": conf < 0.45,
+                    "top_3": [{"class": cls_name, "dist_l1": d1}],
+                    "margin_1_2": 0.30,
+                    "motion_energy": 8.0,
+                }
+            updates = tracker.update(fidx, [det], cortex=None, emitter=None, vision_ms=4.0)
+            self.assertEqual(len(updates), 1)
+            if fidx >= 2:
+                self.assertEqual(updates[0]["locked_label"], "pedestrian")
+                self.assertEqual(updates[0]["stable_label"], "pedestrian")
+
+        # 3 initial lock votes + rechecks at frames 14, 26, 38 -> only 6 calls out of 50 (88% saved!)
+        self.assertLessEqual(encode_calls, 7, f"Expected >85% encoder call reduction, got {encode_calls}/{total_frames}")
+        tr = next(iter(tracker.active_tracks.values()))
+        self.assertEqual(tr.locked_label, "pedestrian")
+        self.assertEqual(tr.last_stable_label, "pedestrian")
+
+        # End-to-end CLI check with a call-counting plugin
+        idx = Geo60_512Index(BANK_PATH)
+        proto_bytes = idx.descriptors[0].tolist()
+        expected_cls = idx.class_labels[0]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            vid_in = Path(tmpdir) / "walk.mp4"
+            count_file = Path(tmpdir) / "calls.txt"
+            plugin_file = Path(tmpdir) / "counting_plugin.py"
+            plugin_file.write_text(
+                "import numpy as np\n"
+                "from pathlib import Path\n"
+                f"_PROTO = np.array({proto_bytes!r}, dtype=np.uint8)\n"
+                f"_COUNT = Path({str(count_file)!r})\n"
+                "def encode_mask_512(mask_256):\n"
+                "    n = int(_COUNT.read_text()) if _COUNT.exists() else 0\n"
+                "    _COUNT.write_text(str(n + 1))\n"
+                "    return _PROTO.copy()\n",
+                encoding="utf-8",
+            )
+            writer = cv2.VideoWriter(str(vid_in), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240))
+            rng = np.random.default_rng(19)
+            bg = rng.integers(85, 135, size=(240, 320, 3), dtype=np.uint8)
+            for t in range(55):
+                frame = bg.copy()
+                if t >= 15:
+                    cx = 20 + (t - 15) * 6
+                    cv2.rectangle(frame, (cx, 75), (cx + 34, 165), (20, 30, 215), -1)
+                writer.write(frame)
+            writer.release()
+
+            out_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(io.StringIO()):
+                rc = run_cli([
+                    "--source", str(vid_in),
+                    "--bank", str(BANK_PATH),
+                    "--geo60-plugin", f"{plugin_file}:encode_mask_512",
+                    "--max-frames", "55",
+                    "--warmup-frames", "12",
+                    "--lock-votes", "3",
+                    "--recheck-interval", "12",
+                    "--no-slm",
+                ])
+            self.assertEqual(rc, 0)
+            cli_calls = int(count_file.read_text().strip())
+            self.assertLess(cli_calls, 12, f"CLI class lock should heavily cut Geo60 calls, got {cli_calls} over 40 active frames")
+            self.assertIn("skipped via class lock", out_buf.getvalue())
+            self.assertTrue(expected_cls)
+
+    def test_wind_sway_ghost_expires_and_heals_without_killing_paused_walker(self) -> None:
+        """
+        Verify v0.8.3 Anti-Foliage Wind-Sway Ghost Expiry:
+          1. An oscillating foliage/grass blob with HIGH motion_energy (>5.0) but
+             negligible net translation (<0.028) expires as STATIC_SWAY_GHOST
+             before 25 frames and heals the background (0 residual tracks).
+          2. A real walker that traveled >= 0.05 before pausing is NOT expired.
+        """
+        rng = np.random.default_rng(2026083)
+        h, w = 240, 320
+        bg = np.empty((h, w, 3), dtype=np.uint8)
+        bg[:, :, 0] = rng.integers(50, 75, size=(h, w), dtype=np.uint8)
+        bg[:, :, 1] = rng.integers(120, 150, size=(h, w), dtype=np.uint8)
+        bg[:, :, 2] = rng.integers(55, 80, size=(h, w), dtype=np.uint8)
+
+        bg_model = TemporalBackgroundModel(active_diff_thresh=20, noise_floor=8)
+        guard = OutdoorMotionGuard(max_dim=256, active_bg_lr=0.0015, shadow_reject=False, enable_fg_bg_lock=True)
+        tracker = TemporalTracker(
+            window_size=7,
+            mature_frames=5,
+            max_missed=6,
+            tracking_only=True,
+            ghost_static_frames=16,
+            sway_static_frames=22,
+        )
+
+        # Warmup on static lawn (15 frames)
+        for _ in range(15):
+            fsmall = guard.resize_small(bg)
+            guard.compute_frame_diff(fsmall)
+            extract_fast_candidates(bg, max_dim=256, min_area_ratio=0.005, max_candidates=4, bg_model=bg_model, focus_policy="FIXED_CAM", motion_shift=3)
+
+        # 25 frames of high-energy wind-swaying bush in place (alternating brightness + +-2 px jitter -> motion_energy > 5.0!)
+        saw_high_motion = False
+        for t in range(25):
+            frame = bg.copy()
+            dx = 2 if (t % 2 == 0) else -2
+            col = (25, 215, 35) if (t % 2 == 0) else (15, 60, 20)
+            cv2.rectangle(frame, (140 + dx, 80), (176 + dx, 160), col, -1)
+
+            fsmall = guard.resize_small(frame)
+            has_live = bool(tracker.active_tracks)
+            protected = tracker.protected_bboxes()
+            snap = guard.snapshot_bg(bg_model) if protected else None
+            cands = extract_fast_candidates(
+                frame, max_dim=256, min_area_ratio=0.005, max_candidates=4,
+                bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004,
+                motion_shift=guard.select_motion_shift(is_warmup=False, has_active_tracks=has_live),
+            )
+            if snap is not None:
+                guard.restore_protected_rois(bg_model, snap, protected)
+            fdiff = guard.compute_frame_diff(fsmall)
+            refined = guard.refine_candidates(cands, fsmall, fdiff, None, bg_model, min_area_ratio=0.005)
+            dets = []
+            for c, me in refined:
+                if me > 5.0:
+                    saw_high_motion = True
+                s = c.to_summary_dict()
+                s["motion_energy"] = me
+                s["top_3"] = [{"class": UNCLASSIFIED_LABEL, "dist_l1": -1}]
+                s["margin_1_2"] = 0.0
+                dets.append(s)
+            tracker.update(15 + t, dets, cortex=None, emitter=None, vision_ms=4.0)
+            for gbox in tracker.ghost_bboxes_this_frame:
+                guard.heal_ghost_roi(bg_model, fsmall, gbox)
+
+        self.assertTrue(saw_high_motion, "Test setup must produce motion_energy > 5.0 to simulate wind sway")
+        self.assertGreaterEqual(tracker.sway_ghosts_expired_total, 1, "Wind-swaying static blob must expire as STATIC_SWAY_GHOST before 25 frames")
+        self.assertGreaterEqual(guard.ghost_heals_total, 1, "Expiring STATIC_SWAY_GHOST must call heal_ghost_roi")
+
+        # After healing, verify 0 residual active tracks when wind settles to healed background
+        for extra in range(8):
+            fsmall = guard.resize_small(bg)
+            cands = extract_fast_candidates(bg, max_dim=256, min_area_ratio=0.005, max_candidates=4, bg_model=bg_model, focus_policy="FIXED_CAM", motion_shift=4)
+            tracker.update(40 + extra, [], cortex=None, emitter=None, vision_ms=2.0)
+        self.assertEqual(len(tracker.active_tracks), 0)
+
+        # Part B: A walker who traveled >= 0.05 before stopping for 30 frames must survive
+        walker_tracker = TemporalTracker(sway_static_frames=22, ghost_static_frames=16, tracking_only=True)
+        for f in range(40):
+            x = (0.10 + f * 0.02) if f < 10 else 0.30  # travels 0.20 >> 0.05, then pauses 30 frames
+            det = {
+                "bbox": [x, 0.30, 0.10, 0.22],
+                "area_ratio": 0.022,
+                "motion_energy": 6.0 if f < 10 else 0.2,
+                "top_3": [{"class": UNCLASSIFIED_LABEL, "dist_l1": -1}],
+                "margin_1_2": 0.0,
+            }
+            walker_tracker.update(f, [det], cortex=None, emitter=None, vision_ms=3.0)
+        self.assertEqual(len(walker_tracker.active_tracks), 1, "Paused walker that entered from outside must NOT be killed")
+        self.assertEqual(walker_tracker.sway_ghosts_expired_total, 0)
+
+    def test_confidence_gate_returns_unknown_for_high_dist_l1(self) -> None:
+        """
+        Verify v0.8.3 Confidence Gate (`--min-confidence 0.45`):
+          - High circular L1 distance (confidence < 0.45) returns label == 'unknown'
+            and does NOT contribute votes toward `locked_label`.
+          - Exact prototype match (dist_l1 == 0) returns confidence == 1.0 and bank class.
+        """
+        idx = Geo60_512Index(BANK_PATH)
+
+        # Exact match passes confidence gate with 1.0
+        res_exact = idx.search_l1_z240(idx.descriptors[0], top_k=3, min_confidence=DEFAULT_MIN_CONFIDENCE)
+        self.assertEqual(res_exact["confidence"], 1.0)
+        self.assertFalse(res_exact["below_min_confidence"])
+        self.assertEqual(res_exact["label"], idx.class_labels[0])
+
+        # High-distance amorphous noise descriptor (antipodal in Z_240 -> huge L1 dist)
+        rng = np.random.default_rng(999)
+        noisy_vec = rng.integers(0, 240, size=(512,), dtype=np.uint8)
+        res_noisy = idx.search_l1_z240(noisy_vec, top_k=3, min_confidence=DEFAULT_MIN_CONFIDENCE)
+        self.assertLess(res_noisy["confidence"], DEFAULT_MIN_CONFIDENCE)
+        self.assertTrue(res_noisy["below_min_confidence"])
+        self.assertEqual(res_noisy["label"], UNKNOWN_LABEL)
+
+        # Verify low-confidence detections never lock a track in TemporalTracker
+        tracker = TemporalTracker(lock_votes=3, min_confidence=DEFAULT_MIN_CONFIDENCE)
+        for f in range(6):
+            det = {
+                "bbox": [0.20 + f * 0.02, 0.30, 0.10, 0.20],
+                "area_ratio": 0.02,
+                "label": res_noisy["label"],
+                "confidence": res_noisy["confidence"],
+                "below_min_confidence": res_noisy["below_min_confidence"],
+                "top_3": [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res_noisy["top_k"]],
+                "margin_1_2": res_noisy["margin_1_2"],
+                "motion_energy": 6.0,
+            }
+            updates = tracker.update(f, [det], cortex=None, emitter=None, vision_ms=4.0)
+            self.assertEqual(updates[0]["stable_label"], UNKNOWN_LABEL)
+            self.assertIsNone(updates[0]["locked_label"])
+        tr = next(iter(tracker.active_tracks.values()))
+        self.assertIsNone(tr.locked_label)
+
+    def test_build_bank_e2e_and_classification(self) -> None:
+        """
+        Verify `optic_nerve.build_bank` E2E:
+          - Compiles a custom `.npz` bank from 2 distinct geometric classes
+            (`gear_ring` vs `cross_bracket`) via `--geo60-plugin`.
+          - Validates binary schema compatibility with `Geo60_512Index`.
+          - Confirms accurate classification of both parts, hidden-file & min-area
+            filtering, alpha/otsu/bg_diff extraction, morph variants, and `[WARN]`
+            ambiguity detection when inter-class L1 < 25.
+        """
+        def _make_gear_ring_rgba(size: int = 160) -> np.ndarray:
+            rgba = np.zeros((size, size, 4), dtype=np.uint8)
+            c = size // 2
+            cv2.circle(rgba, (c, c), 52, (40, 180, 220, 255), -1)
+            cv2.circle(rgba, (c, c), 22, (0, 0, 0, 0), -1)
+            return rgba
+
+        def _make_cross_bracket_bgr(size: int = 160, dark_bg: bool = False) -> np.ndarray:
+            bg_val = 20 if dark_bg else 235
+            fg_val = 230 if dark_bg else 30
+            img = np.full((size, size, 3), bg_val, dtype=np.uint8)
+            c = size // 2
+            cv2.rectangle(img, (c - 16, c - 56), (c + 16, c + 56), (fg_val, fg_val, fg_val), -1)
+            cv2.rectangle(img, (c - 56, c - 16), (c + 56, c + 16), (fg_val, fg_val, fg_val), -1)
+            return img
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            td = Path(tmpdir)
+            ds = td / "dataset"
+            (ds / "gear_ring").mkdir(parents=True)
+            (ds / "cross_bracket").mkdir(parents=True)
+            (ds / ".hidden_class").mkdir(parents=True)
+
+            # gear_ring: RGBA with real alpha + tiny noise image (< min_area) + hidden file
+            cv2.imwrite(str(ds / "gear_ring" / "ring_01.png"), _make_gear_ring_rgba(160))
+            cv2.imwrite(str(ds / "gear_ring" / ".hidden.png"), _make_gear_ring_rgba(160))
+            tiny_noise = np.zeros((64, 64, 4), dtype=np.uint8)
+            tiny_noise[30:34, 30:34] = (255, 255, 255, 255)  # 16 px < min_area=64
+            cv2.imwrite(str(ds / "gear_ring" / "noise_tiny.png"), tiny_noise)
+
+            # cross_bracket: light background & dark background (Otsu polarity auto-detection)
+            cv2.imwrite(str(ds / "cross_bracket" / "cross_light.png"), _make_cross_bracket_bgr(160, dark_bg=False))
+            cv2.imwrite(str(ds / "cross_bracket" / "cross_dark.jpg"), _make_cross_bracket_bgr(160, dark_bg=True))
+            cv2.imwrite(str(ds / ".hidden_class" / "skip.png"), _make_cross_bracket_bgr(160))
+
+            # Deterministic blackbox test plugin (delegates to public placeholder Z_240 encoder)
+            plugin_file = td / "det_plugin.py"
+            plugin_file.write_text(
+                "from optic_nerve.geo60_adapter import public_placeholder_z240_encoder\n"
+                "def encode_mask(mask_256):\n"
+                "    return public_placeholder_z240_encoder(mask_256)\n",
+                encoding="utf-8",
+            )
+
+            out_npz = td / "custom_bank.npz"
+            out_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf):
+                rc = build_bank_cli([
+                    "--input-dir", str(ds),
+                    "--output", str(out_npz),
+                    "--geo60-plugin", f"{plugin_file}:encode_mask",
+                    "--mask-mode", "auto",
+                    "--morph-variants",
+                    "--min-area", "64",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(out_npz.is_file())
+            report_txt = out_buf.getvalue()
+            self.assertIn("gear_ring", report_txt)
+            self.assertIn("cross_bracket", report_txt)
+            self.assertIn("KiB", report_txt)
+            self.assertNotIn(".hidden_class", report_txt)
+
+            # Verify exact .npz schema compatibility with cctv_bank_512.npz
+            raw_npz = np.load(out_npz, allow_pickle=True)
+            for key in ("descriptors", "labels", "class_names", "filenames", "sources"):
+                self.assertIn(key, raw_npz.files)
+            self.assertEqual(raw_npz["descriptors"].dtype, np.uint8)
+            self.assertEqual(raw_npz["descriptors"].shape[1], 512)
+            self.assertEqual(raw_npz["labels"].dtype, np.int32)
+            self.assertEqual(set(raw_npz["class_names"].tolist()), {"cross_bracket", "gear_ring"})
+            # 1 valid gear_ring image * 3 morph variants + 2 valid cross_bracket images * 3 morph variants = 9
+            self.assertEqual(raw_npz["descriptors"].shape[0], 9)
+
+            # Load into Geo60_512Index and verify classification of both parts
+            idx = Geo60_512Index(out_npz)
+            enc, _ = load_geo60_encoder(f"{plugin_file}:encode_mask")
+            m_gear = extract_object_mask(_make_gear_ring_rgba(160), mask_mode="alpha", min_area=64)
+            m_cross = extract_object_mask(_make_cross_bracket_bgr(160, dark_bg=False), mask_mode="otsu", min_area=64)
+            self.assertIsNotNone(m_gear)
+            self.assertIsNotNone(m_cross)
+
+            res_gear = idx.search_l1_z240(enc(m_gear), top_k=2, min_confidence=DEFAULT_MIN_CONFIDENCE)
+            res_cross = idx.search_l1_z240(enc(m_cross), top_k=2, min_confidence=DEFAULT_MIN_CONFIDENCE)
+            self.assertEqual(res_gear["label"], "gear_ring")
+            self.assertEqual(res_cross["label"], "cross_bracket")
+            self.assertEqual(res_gear["top_k"][0]["dist_l1"], 0)
+            self.assertEqual(res_cross["top_k"][0]["dist_l1"], 0)
+
+            # Verify bg_diff mode extracts object cleanly against an empty background
+            empty_bg = np.full((160, 160, 3), 120, dtype=np.uint8)
+            obj_on_bg = empty_bg.copy()
+            cv2.circle(obj_on_bg, (80, 80), 40, (20, 40, 220), -1)
+            m_bgdiff = extract_object_mask(obj_on_bg, mask_mode="bg_diff", bg_bgr=empty_bg, min_area=64)
+            self.assertIsNotNone(m_bgdiff)
+            self.assertEqual(m_bgdiff.shape, (256, 256))
+
+            # Verify [WARN] ambiguity warning when two classes share identical silhouettes (min L1 == 0 < 25)
+            amb_dir = td / "ambiguous"
+            (amb_dir / "part_a").mkdir(parents=True)
+            (amb_dir / "part_b").mkdir(parents=True)
+            cv2.imwrite(str(amb_dir / "part_a" / "same.png"), _make_gear_ring_rgba(160))
+            cv2.imwrite(str(amb_dir / "part_b" / "same.png"), _make_gear_ring_rgba(160))
+            warn_buf = io.StringIO()
+            with contextlib.redirect_stdout(warn_buf):
+                rep = build_bank(
+                    amb_dir,
+                    td / "amb.npz",
+                    geo60_plugin=f"{plugin_file}:encode_mask",
+                    morph_variants=False,
+                )
+            self.assertIn("[WARN]", warn_buf.getvalue())
+            self.assertEqual(rep["min_inter_class_l1"], 0)
+            self.assertEqual(len(rep["ambiguous_pairs"]), 1)
+
+    def test_temporal_entropy_spike_hold_and_release(self) -> None:
+        """
+        Verify v0.8.3 Temporal Track Entropy (`H_track`, N=7):
+          - Stable labels -> H_track == 0.0 (no hold).
+          - Crossing / occlusion label oscillation -> H_track > 0.70 triggers
+            ENTROPY_SPIKE hold, freezing last stable label and blocking both
+            EventEmitter mutations and SLM wakeups.
+          - Once labels stabilize and H_track < 0.45, hold releases cleanly.
+        """
+        self.assertEqual(compute_label_shannon_entropy(["pedestrian"] * 7), 0.0)
+        self.assertGreater(
+            compute_label_shannon_entropy(["pedestrian", "vehicle", "animal", "pedestrian", "vehicle", "animal"]),
+            ENTROPY_SPIKE_ENTER,
+        )
+
+        class _SpyCortex:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def evaluate_scene(self, _scene: dict) -> dict:
+                self.calls += 1
+                return {"verdict": "IDENTIFIED", "provider": "ollama:spy", "latency_ms": 1.0, "slm_attempted": True}
+
+        spy = _SpyCortex()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ev_path = Path(tmpdir) / "entropy_events.jsonl"
+            tracker = TemporalTracker(
+                window_size=7,
+                mature_frames=5,
+                max_missed=6,
+                lock_votes=0,  # Keep unlocked to stress-test entropy hold directly
+                min_confidence=0.45,
+            )
+            with EventEmitter(ev_path, node_id="cam-ent-01") as emitter:
+                # Frames 0..1: clean pedestrian (establishes stable label "pedestrian")
+                for f in range(2):
+                    det = {
+                        "bbox": [0.20 + f * 0.02, 0.30, 0.10, 0.22],
+                        "area_ratio": 0.022,
+                        "top_3": [{"class": "pedestrian", "dist_l1": 3000}],
+                        "margin_1_2": 0.10,
+                        "motion_energy": 6.0,
+                    }
+                    out = tracker.update(f, [det], cortex=spy, emitter=emitter, vision_ms=3.0)
+                    self.assertFalse(out[0]["entropy_hold"])
+                    self.assertEqual(out[0]["stable_label"], "pedestrian")
+
+                # Frames 2..6: crossing/occlusion chaos -> H_track > 0.70 -> ENTROPY_SPIKE hold!
+                chaos_seq = ["vehicle", "animal", "vehicle", "animal", "vehicle"]
+                entered_hold = False
+                for i, cls_name in enumerate(chaos_seq):
+                    f = 2 + i
+                    det = {
+                        "bbox": [0.24 + i * 0.02, 0.30, 0.10, 0.22],
+                        "area_ratio": 0.022,
+                        "top_3": [{"class": cls_name, "dist_l1": 3000}],
+                        "margin_1_2": 0.10,
+                        "motion_energy": 6.0,
+                    }
+                    out = tracker.update(f, [det], cortex=spy, emitter=emitter, vision_ms=3.0)
+                    if out[0]["entropy_hold"]:
+                        entered_hold = True
+                        self.assertEqual(out[0]["event_verdict"], "ENTROPY_SPIKE")
+                        self.assertEqual(out[0]["stable_label"], "pedestrian", "Must hold last stable label during spike")
+
+                self.assertTrue(entered_hold, "Oscillating labels must trigger ENTROPY_SPIKE hold")
+                self.assertEqual(spy.calls, 0, "SLM must NOT wake up during ENTROPY_SPIKE hold")
+
+                # Frames 7..14: 8 clean pedestrian frames -> H_track drops below 0.45 -> releases hold
+                for i in range(8):
+                    f = 7 + i
+                    det = {
+                        "bbox": [0.34 + i * 0.02, 0.30, 0.10, 0.22],
+                        "area_ratio": 0.022,
+                        "top_3": [{"class": "pedestrian", "dist_l1": 1800}],
+                        "margin_1_2": 0.30,
+                        "motion_energy": 6.0,
+                    }
+                    out = tracker.update(f, [det], cortex=spy, emitter=emitter, vision_ms=3.0)
+
+                self.assertFalse(out[0]["entropy_hold"], "Hold must release once H_track < 0.45")
+                self.assertLess(out[0]["track_entropy"], ENTROPY_SPIKE_EXIT)
+                self.assertEqual(out[0]["stable_label"], "pedestrian")
+
+            evs = [json.loads(ln) for ln in ev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            cls_evs = [e for e in evs if e["event_type"] == "track_classified"]
+            self.assertGreaterEqual(len(cls_evs), 1)
+            for ev in cls_evs:
+                self.assertEqual(ev["payload"]["class"], "pedestrian", "No noisy class mutations may be emitted")
+
+    def test_topk_shannon_entropy_gate_rejects_flat_distribution(self) -> None:
+        """
+        Verify v0.8.3 Top-K Shannon Entropy Gate (`--max-topk-entropy 0.90`):
+          - Even if `confidence >= 0.45`, a flat Top-K L1 distance distribution
+            (out-of-domain trash/bush equidistant to bank classes) produces
+            `topk_entropy > 0.90` -> emits 'unknown' and adds 0 lock votes.
+          - A sharp separation passes cleanly with low entropy.
+        """
+        self.assertLess(compute_topk_shannon_entropy([1400, 2600, 2900]), DEFAULT_MAX_TOPK_ENTROPY)
+        self.assertGreater(compute_topk_shannon_entropy([2400, 2450, 2500]), DEFAULT_MAX_TOPK_ENTROPY)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bank_p = Path(tmpdir) / "tri_bank.npz"
+            # 3 orthogonal prototypes equidistant from all-zeros query (each has circular L1 = 2048 -> conf = 0.685 >= 0.45)
+            d0 = np.zeros(512, dtype=np.uint8)
+            d0[0:64] = 32   # L1 to zero = 64 * 32 = 2048
+            d1 = np.zeros(512, dtype=np.uint8)
+            d1[64:128] = 32  # L1 to zero = 2048
+            d2 = np.zeros(512, dtype=np.uint8)
+            d2[128:192] = 32  # L1 to zero = 2048
+            np.savez_compressed(
+                str(bank_p),
+                descriptors=np.vstack([d0, d1, d2]),
+                labels=np.array([0, 1, 2], dtype=np.int32),
+                class_names=np.array(["pedestrian", "vehicle", "animal"], dtype=str),
+                filenames=np.array(["p0", "v0", "a0"], dtype=str),
+                sources=np.array(["test", "test", "test"], dtype=str),
+            )
+            idx = Geo60_512Index(bank_p)
+
+            # Equidistant query: high confidence (0.685) BUT flat Top-K entropy (1.0 > 0.90) -> "unknown"!
+            flat_q = np.zeros(512, dtype=np.uint8)
+            res_flat = idx.search_l1_z240(
+                flat_q,
+                top_k=3,
+                min_confidence=DEFAULT_MIN_CONFIDENCE,
+                max_topk_entropy=DEFAULT_MAX_TOPK_ENTROPY,
+            )
+            self.assertGreaterEqual(res_flat["confidence"], DEFAULT_MIN_CONFIDENCE)
+            self.assertGreater(res_flat["topk_entropy"], DEFAULT_MAX_TOPK_ENTROPY)
+            self.assertTrue(res_flat["above_max_entropy"])
+            self.assertEqual(res_flat["label"], UNKNOWN_LABEL)
+
+            # Exact match to d0: sharp separation (d=[0, 4096, 4096]) -> low entropy -> "pedestrian"
+            res_sharp = idx.search_l1_z240(
+                d0,
+                top_k=3,
+                min_confidence=DEFAULT_MIN_CONFIDENCE,
+                max_topk_entropy=DEFAULT_MAX_TOPK_ENTROPY,
+            )
+            self.assertLess(res_sharp["topk_entropy"], 0.20)
+            self.assertFalse(res_sharp["above_max_entropy"])
+            self.assertEqual(res_sharp["label"], "pedestrian")
+
+            # Verify high-entropy detections never lock a track
+            tr_mgr = TemporalTracker(lock_votes=3, min_confidence=DEFAULT_MIN_CONFIDENCE, max_topk_entropy=DEFAULT_MAX_TOPK_ENTROPY)
+            for f in range(5):
+                det = {
+                    "bbox": [0.20 + f * 0.02, 0.30, 0.10, 0.20],
+                    "area_ratio": 0.02,
+                    "label": res_flat["label"],
+                    "confidence": res_flat["confidence"],
+                    "topk_entropy": res_flat["topk_entropy"],
+                    "below_min_confidence": res_flat["below_min_confidence"],
+                    "above_max_entropy": res_flat["above_max_entropy"],
+                    "top_3": [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res_flat["top_k"]],
+                    "margin_1_2": res_flat["margin_1_2"],
+                    "motion_energy": 6.0,
+                }
+                u = tr_mgr.update(f, [det], cortex=None, emitter=None, vision_ms=3.0)
+                self.assertEqual(u[0]["stable_label"], UNKNOWN_LABEL)
+                self.assertIsNone(u[0]["locked_label"])
 
 
 if __name__ == "__main__":
