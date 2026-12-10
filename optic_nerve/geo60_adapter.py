@@ -13,6 +13,7 @@ Z_240 placeholder encoder so the CLI and smoke tests remain 100% self-contained.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -21,6 +22,15 @@ import cv2
 import numpy as np
 
 Geo60EncoderFn = Callable[[np.ndarray], np.ndarray]
+
+UNCLASSIFIED_LABEL = "unclassified"
+TRACKING_ONLY_MODE = "tracking_only"
+
+
+def is_tracking_only_provider(provider_name: str) -> bool:
+    """Return True when no real Geo60-512 plugin is active (tracking-only fallback)."""
+    name = str(provider_name or "")
+    return name.startswith("tracking_only:") or name.startswith("placeholder:")
 
 
 def public_placeholder_z240_encoder(mask_256: np.ndarray) -> np.ndarray:
@@ -54,19 +64,51 @@ def _wrap_encoder(fn: Callable[..., Any]) -> Geo60EncoderFn:
     return _encode
 
 
+def _load_plugin_from_file(file_path: Path, attr_name: str = "encode_mask_512") -> Geo60EncoderFn:
+    spec = importlib.util.spec_from_file_location("_optic_nerve_geo60_plugin", str(file_path))
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load plugin module from {file_path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    if not hasattr(mod, attr_name):
+        raise AttributeError(f"Plugin {file_path} does not expose callable {attr_name!r}")
+    return _wrap_encoder(getattr(mod, attr_name))
+
+
 def load_geo60_encoder(plugin_spec: Optional[str] = None) -> Tuple[Geo60EncoderFn, str]:
     """
     Load a Geo60-512 mask encoder callable.
     Returns `(encoder_fn, provider_name)`.
+
+    Supported `plugin_spec` formats (or `GEO60_ENCODER_ENTRYPOINT` env var):
+      - `module.path:callable_name`
+      - `/path/to/plugin.py:callable_name` or `/path/to/plugin.py` (default callable: `encode_mask_512`)
+
+    If no plugin is provided, or if the specified file path / module cannot be found,
+    returns `(public_placeholder_z240_encoder, "tracking_only:...")` so callers can
+    enter explicit TRACKING-ONLY mode cleanly without inventing random class labels.
     """
-    spec = plugin_spec or os.environ.get("GEO60_ENCODER_ENTRYPOINT", "").strip()
+    spec = (plugin_spec or os.environ.get("GEO60_ENCODER_ENTRYPOINT", "")).strip()
     if spec:
-        if ":" not in spec:
-            raise ValueError(f"Invalid plugin spec {spec!r}; expected 'module.path:callable'")
-        mod_name, attr_name = spec.split(":", 1)
-        mod = importlib.import_module(mod_name)
-        fn = getattr(mod, attr_name)
-        return _wrap_encoder(fn), f"plugin:{spec}"
+        if ":" in spec:
+            left, attr_name = spec.split(":", 1)
+            left_path = Path(left)
+            if left.endswith(".py") or "/" in left or "\\" in left:
+                if not left_path.is_file():
+                    return public_placeholder_z240_encoder, f"tracking_only:missing_path({left})"
+                return _load_plugin_from_file(left_path, attr_name), f"plugin:{spec}"
+            try:
+                mod = importlib.import_module(left)
+            except ModuleNotFoundError:
+                return public_placeholder_z240_encoder, f"tracking_only:missing_module({left})"
+            fn = getattr(mod, attr_name)
+            return _wrap_encoder(fn), f"plugin:{spec}"
+
+        # Direct filesystem path (e.g. --geo60-plugin /path/to/encoder.py)
+        p = Path(spec)
+        if not p.is_file():
+            return public_placeholder_z240_encoder, f"tracking_only:missing_path({spec})"
+        return _load_plugin_from_file(p, "encode_mask_512"), f"plugin:{spec}"
 
     try:
         geo60_mod = importlib.import_module("geo60")
@@ -75,7 +117,7 @@ def load_geo60_encoder(plugin_spec: Optional[str] = None) -> Tuple[Geo60EncoderF
     except ImportError:
         pass
 
-    return public_placeholder_z240_encoder, "placeholder:public_z240"
+    return public_placeholder_z240_encoder, "tracking_only:no_plugin"
 
 
 class Geo60_512Index:

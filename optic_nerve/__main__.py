@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-CLI entrypoint for Optic Nerve v0.7.1:
-    python -m optic_nerve --source <video.mp4|avi> --bank <bank.npz> [--out <out.mp4>] [--no-slm]
+CLI entrypoint for Optic Nerve v0.8.1:
+    python -m optic_nerve --source <video.mp4|avi> [--bank <bank.npz>] [--geo60-plugin <spec>] [--out <out.mp4>] [--no-slm]
 """
 from __future__ import annotations
 
@@ -15,10 +15,16 @@ from typing import Any, Dict, List, Optional
 import cv2
 import numpy as np
 
+from optic_nerve import __version__
 from optic_nerve._core.cue_consensus import TemporalBackgroundModel
 from optic_nerve._core.fast_retina import extract_fast_candidates
 from optic_nerve.event_emitter import EventEmitter
-from optic_nerve.geo60_adapter import Geo60_512Index, load_geo60_encoder
+from optic_nerve.geo60_adapter import (
+    UNCLASSIFIED_LABEL,
+    Geo60_512Index,
+    is_tracking_only_provider,
+    load_geo60_encoder,
+)
 from optic_nerve.slm_cortex import OllamaSLMCortex
 from optic_nerve.temporal_tracker import TemporalTracker
 
@@ -26,7 +32,13 @@ LABEL_COLORS = {
     "pedestrian": (60, 220, 90),
     "vehicle": (240, 170, 40),
     "animal": (60, 140, 255),
+    "unclassified": (180, 210, 230),
 }
+
+TRACKING_ONLY_BANNER = (
+    '[OPTIC NERVE] Running in TRACKING-ONLY mode (no --geo60-plugin loaded). '
+    'Blobs will be emitted as "unclassified".'
+)
 
 
 def _draw_overlay(
@@ -38,18 +50,20 @@ def _draw_overlay(
     bank_kib: float,
     slm_calls: int,
     is_warmup: bool = False,
+    tracking_only: bool = False,
 ) -> np.ndarray:
     vis = frame_bgr.copy()
     h, w = vis.shape[:2]
     cv2.rectangle(vis, (0, 0), (w, 32), (18, 20, 26), -1)
+    mode_str = "TRACKING-ONLY" if tracking_only else f"Bank {bank_kib:.1f} KiB"
     if is_warmup:
-        hud = f"Geo60-512 CCTV v0.7.1 | F{frame_idx:03d} | Q8 BG WARMUP | Bank {bank_kib:.1f} KiB"
+        hud = f"Optic Nerve v{__version__} | F{frame_idx:03d} | Q8 BG WARMUP | {mode_str}"
         cv2.putText(vis, hud, (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (180, 200, 255), 1, cv2.LINE_AA)
         return vis
 
     hud = (
-        f"Geo60-512 CCTV v0.7.1 | F{frame_idx:03d} | {live_fps:4.1f} FPS (CPU) | "
-        f"Bank {bank_kib:.1f} KiB | SLM: {slm_calls}"
+        f"Optic Nerve v{__version__} | F{frame_idx:03d} | {live_fps:4.1f} FPS (CPU) | "
+        f"{mode_str} | SLM: {slm_calls}"
     )
     cv2.putText(vis, hud, (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (235, 240, 245), 1, cv2.LINE_AA)
 
@@ -59,14 +73,18 @@ def _draw_overlay(
         x2, y2 = min(w - 1, int(round((bx + bw) * w))), min(h - 1, int(round((by + bh) * h)))
         lbl = str(tu["stable_label"])
         tid = int(tu["track_id"])
-        d1 = int(det["top_3"][0]["dist_l1"]) if det.get("top_3") else -1
-        if d1 > 4000:
-            disp_verdict, col = "LOW_SIGNAL", (145, 165, 195)
+        if tracking_only:
+            col = LABEL_COLORS["unclassified"]
+            tag = f"#{tid} {UNCLASSIFIED_LABEL} [TRACKING_ONLY]"
         else:
-            disp_verdict, col = str(tu["event_verdict"]), LABEL_COLORS.get(lbl, (200, 200, 200))
+            d1 = int(det["top_3"][0]["dist_l1"]) if det.get("top_3") else -1
+            if d1 > 4000:
+                disp_verdict, col = "LOW_SIGNAL", (145, 165, 195)
+            else:
+                disp_verdict, col = str(tu["event_verdict"]), LABEL_COLORS.get(lbl, (200, 200, 200))
+            tag = f"#{tid} {lbl} d={d1} [{disp_verdict}]"
 
         cv2.rectangle(vis, (x1, y1), (x2, y2), col, 2)
-        tag = f"#{tid} {lbl} d={d1} [{disp_verdict}]"
         (tw, th), _ = cv2.getTextSize(tag, cv2.FONT_HERSHEY_SIMPLEX, 0.42, 1)
         ty1 = max(34, y1 - th - 6)
         tx1 = min(x1, max(0, w - tw - 8))
@@ -81,11 +99,11 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         description="Pure-CPU integer visual perception & temporal tracking for Geo60-512.",
     )
     parser.add_argument("--source", required=True, help="Path to input fixed-camera video (.mp4/.avi)")
-    parser.add_argument("--bank", required=True, help="Path to Geo60-512 reference bank (.npz)")
+    parser.add_argument("--bank", default=None, help="Path to Geo60-512 reference bank (.npz; optional in tracking-only mode)")
     parser.add_argument("--out", default=None, help="Optional path to write annotated output video (.mp4)")
     parser.add_argument("--max-frames", type=int, default=200, help="Maximum frames to process (default: 200)")
     parser.add_argument("--warmup-frames", type=int, default=15, help="Q8 background warmup frames (default: 15)")
-    parser.add_argument("--geo60-plugin", default=None, help="Optional Geo60-512 encoder entrypoint 'module:fn'")
+    parser.add_argument("--geo60-plugin", default=None, help="Optional Geo60-512 encoder entrypoint 'module:fn' or '/path/to/plugin.py[:fn]'")
     parser.add_argument("--slm", action="store_true", help="Enable optional local Ollama SLM cortex for gray-zone tracks")
     parser.add_argument("--no-slm", action="store_true", help="Disable SLM cortex (default)")
     parser.add_argument("--slm-model", default="qwen2.5:1.5b", help="Ollama model name (default: qwen2.5:1.5b)")
@@ -102,10 +120,25 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     fps = float(cap.get(cv2.CAP_PROP_FPS)) or 10.0
 
-    index = Geo60_512Index(args.bank)
     encoder_fn, encoder_name = load_geo60_encoder(args.geo60_plugin)
+    tracking_only = is_tracking_only_provider(encoder_name)
+    if tracking_only:
+        print(TRACKING_ONLY_BANNER, file=sys.stderr, flush=True)
 
-    use_slm = bool(args.slm and not args.no_slm)
+    index: Optional[Geo60_512Index] = None
+    if args.bank:
+        index = Geo60_512Index(args.bank)
+    elif not tracking_only:
+        default_bank = Path(__file__).resolve().parents[1] / "assets" / "cctv_bank_512.npz"
+        if default_bank.is_file():
+            index = Geo60_512Index(default_bank)
+        else:
+            raise FileNotFoundError("--bank is required when --geo60-plugin is loaded")
+
+    bank_kib = index.disk_kib if index is not None else 0.0
+    bank_items = index.num_items if index is not None else 0
+
+    use_slm = bool(args.slm and not args.no_slm and not tracking_only)
     cortex: Optional[OllamaSLMCortex] = None
     if use_slm:
         c = OllamaSLMCortex(model=args.slm_model)
@@ -123,12 +156,13 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     log_stream = sys.stderr if args.emit_events == "-" else sys.stdout
 
     bg_model = TemporalBackgroundModel(active_diff_thresh=20, noise_floor=8)
-    tracker = TemporalTracker(window_size=7, mature_frames=5, max_missed=6)
+    tracker = TemporalTracker(window_size=7, mature_frames=5, max_missed=6, tracking_only=tracking_only)
 
     idle_ms: List[float] = []
     active_ms: List[float] = []
     eval_frames = 0
     hb_interval = max(1, int(args.heartbeat_frames))
+    mode_tag = "tracking_only" if tracking_only else None
 
     try:
         for fidx in range(args.max_frames):
@@ -142,7 +176,12 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                     bg_model=bg_model, focus_policy="FIXED_CAM", idle_thresh=0.004, motion_shift=3,
                 )
                 if writer is not None:
-                    writer.write(_draw_overlay(frame, fidx, [], [], 0.0, index.disk_kib, tracker.slm_calls_total, is_warmup=True))
+                    writer.write(
+                        _draw_overlay(
+                            frame, fidx, [], [], 0.0, bank_kib, tracker.slm_calls_total,
+                            is_warmup=True, tracking_only=tracking_only,
+                        )
+                    )
                 continue
 
             eval_frames += 1
@@ -158,17 +197,26 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                 tracker.update(fidx, [], cortex=cortex, emitter=emitter, vision_ms=t_ret)
                 live_fps = 1000.0 / max(0.1, t_ret)
                 if writer is not None:
-                    writer.write(_draw_overlay(frame, fidx, [], [], live_fps, index.disk_kib, tracker.slm_calls_total))
+                    writer.write(
+                        _draw_overlay(
+                            frame, fidx, [], [], live_fps, bank_kib, tracker.slm_calls_total,
+                            tracking_only=tracking_only,
+                        )
+                    )
                 frame_state = "IDLE"
             else:
                 t1 = time.perf_counter()
                 dets: List[Dict[str, Any]] = []
                 for c in cands:
-                    vec = encoder_fn(c.mask_256)
-                    res = index.search_l1_z240(vec, top_k=3)
                     s = c.to_summary_dict()
-                    s["top_3"] = [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res["top_k"]]
-                    s["margin_1_2"] = res["margin_1_2"]
+                    if tracking_only or index is None:
+                        s["top_3"] = [{"class": UNCLASSIFIED_LABEL, "dist_l1": -1}]
+                        s["margin_1_2"] = 0.0
+                    else:
+                        vec = encoder_fn(c.mask_256)
+                        res = index.search_l1_z240(vec, top_k=3)
+                        s["top_3"] = [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res["top_k"]]
+                        s["margin_1_2"] = res["margin_1_2"]
                     dets.append(s)
                 vis_ms = t_ret + (time.perf_counter() - t1) * 1000.0
                 active_ms.append(vis_ms)
@@ -176,7 +224,12 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
 
                 updates = tracker.update(fidx, dets, cortex=cortex, emitter=emitter, vision_ms=vis_ms)
                 if writer is not None:
-                    writer.write(_draw_overlay(frame, fidx, dets, updates, live_fps, index.disk_kib, tracker.slm_calls_total))
+                    writer.write(
+                        _draw_overlay(
+                            frame, fidx, dets, updates, live_fps, bank_kib, tracker.slm_calls_total,
+                            tracking_only=tracking_only,
+                        )
+                    )
                 frame_state = "ACTIVE"
 
             if emitter is not None and (eval_frames % hb_interval == 0):
@@ -190,6 +243,7 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                     fps_vision=hb_fps,
                     idle_gate_ratio=len(idle_ms) / float(max(1, eval_frames)),
                     slm_calls_total=tracker.slm_calls_total,
+                    mode=mode_tag,
                 )
     finally:
         cap.release()
@@ -201,7 +255,8 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     jstat = tracker.jitter_summary()
     med_act = statistics.median(active_ms) if active_ms else 0.0
     act_fps = (1000.0 / med_act) if med_act > 0 else 0.0
-    print(f"[Optic Nerve v0.8.0] encoder={encoder_name} | bank={index.num_items} protos ({index.disk_kib:.2f} KiB)", file=log_stream)
+    mode_label = "tracking_only" if tracking_only else "classified"
+    print(f"[Optic Nerve v{__version__}] mode={mode_label} | encoder={encoder_name} | bank={bank_items} protos ({bank_kib:.2f} KiB)", file=log_stream)
     print(f"  Frames evaluated : {eval_frames} (idle={len(idle_ms)}, active={len(active_ms)})", file=log_stream)
     print(f"  Active vision    : {med_act:.2f} ms median ({act_fps:.1f} FPS pure CPU)", file=log_stream)
     print(f"  Tracks / Jitter  : {jstat['total_tracks']} tracks ({jstat['matured_tracks']} matured) | jitter {jstat['raw_jitter_rate']:.1%} -> {jstat['stable_jitter_rate']:.1%} (-{jstat['jitter_reduction_pct']:.1f}%)", file=log_stream)

@@ -78,16 +78,22 @@ class EventEmitter:
         track_id: int,
         bbox: Sequence[float],
         area_ratio: float,
+        label: Optional[str] = None,
+        confidence: Optional[float] = None,
+        mode: Optional[str] = None,
     ) -> Dict[str, Any]:
-        return self._emit(
-            "track_created",
-            frame_idx,
-            {
-                "track_id": int(track_id),
-                "bbox": [round(float(v), 4) for v in bbox],
-                "area_ratio": round(float(area_ratio), 4),
-            },
-        )
+        payload: Dict[str, Any] = {
+            "track_id": int(track_id),
+            "bbox": [round(float(v), 4) for v in bbox],
+            "area_ratio": round(float(area_ratio), 4),
+        }
+        if label is not None:
+            payload["label"] = str(label)
+        if confidence is not None:
+            payload["confidence"] = round(float(confidence), 4)
+        if mode is not None:
+            payload["mode"] = str(mode)
+        return self._emit("track_created", frame_idx, payload)
 
     def emit_track_classified(
         self,
@@ -100,21 +106,29 @@ class EventEmitter:
         bbox: Sequence[float],
         slm_invoked: bool,
         latency_ms: float,
+        confidence: Optional[float] = None,
+        mode: Optional[str] = None,
     ) -> Dict[str, Any]:
-        return self._emit(
-            "track_classified",
-            frame_idx,
-            {
-                "track_id": int(track_id),
-                "class": str(cls),
-                "confidence_tier": str(confidence_tier),
-                "dist_l1": int(dist_l1),
-                "geo60_margin": round(float(geo60_margin), 4),
-                "bbox": [round(float(v), 4) for v in bbox],
-                "slm_invoked": bool(slm_invoked),
-                "latency_ms": round(float(latency_ms), 2),
-            },
+        conf_val = (
+            round(float(confidence), 4)
+            if confidence is not None
+            else (0.0 if mode == "tracking_only" else round(max(0.0, min(1.0, float(geo60_margin))), 4))
         )
+        payload: Dict[str, Any] = {
+            "track_id": int(track_id),
+            "class": str(cls),
+            "label": str(cls),
+            "confidence": conf_val,
+            "confidence_tier": str(confidence_tier),
+            "dist_l1": int(dist_l1),
+            "geo60_margin": round(float(geo60_margin), 4),
+            "bbox": [round(float(v), 4) for v in bbox],
+            "slm_invoked": bool(slm_invoked),
+            "latency_ms": round(float(latency_ms), 2),
+        }
+        if mode is not None:
+            payload["mode"] = str(mode)
+        return self._emit("track_classified", frame_idx, payload)
 
     def emit_track_lost(
         self,
@@ -123,17 +137,17 @@ class EventEmitter:
         final_class: str,
         duration_frames: int,
         total_detections: int,
+        mode: Optional[str] = None,
     ) -> Dict[str, Any]:
-        return self._emit(
-            "track_lost",
-            frame_idx,
-            {
-                "track_id": int(track_id),
-                "final_class": str(final_class),
-                "duration_frames": int(duration_frames),
-                "total_detections": int(total_detections),
-            },
-        )
+        payload: Dict[str, Any] = {
+            "track_id": int(track_id),
+            "final_class": str(final_class),
+            "duration_frames": int(duration_frames),
+            "total_detections": int(total_detections),
+        }
+        if mode is not None:
+            payload["mode"] = str(mode)
+        return self._emit("track_lost", frame_idx, payload)
 
     def emit_heartbeat(
         self,
@@ -143,15 +157,15 @@ class EventEmitter:
         fps_vision: float,
         idle_gate_ratio: float,
         slm_calls_total: int,
+        mode: Optional[str] = None,
     ) -> Dict[str, Any]:
-        return self._emit(
-            "heartbeat",
-            frame_idx,
-            {
-                "state": str(state),
-                "active_tracks": int(active_tracks),
-                "fps_vision": round(float(fps_vision), 1),
-                "idle_gate_ratio": round(float(idle_gate_ratio), 4),
-                "slm_calls_total": int(slm_calls_total),
-            },
-        )
+        payload: Dict[str, Any] = {
+            "state": str(state),
+            "active_tracks": int(active_tracks),
+            "fps_vision": round(float(fps_vision), 1),
+            "idle_gate_ratio": round(float(idle_gate_ratio), 4),
+            "slm_calls_total": int(slm_calls_total),
+        }
+        if mode is not None:
+            payload["mode"] = str(mode)
+        return self._emit("heartbeat", frame_idx, payload)

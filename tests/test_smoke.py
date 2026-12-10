@@ -10,7 +10,9 @@ Verifies:
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import tempfile
 import unittest
@@ -22,16 +24,19 @@ import numpy as np
 from optic_nerve import (
     FOCUS_PRESETS,
     SCHEMA_VERSION,
+    TRACKING_ONLY_MODE,
+    UNCLASSIFIED_LABEL,
     EventEmitter,
     Geo60_512Index,
     TemporalBackgroundModel,
     TemporalTracker,
+    __version__,
     extract_cue_lanes,
     extract_fast_candidates,
     fuse_consensus,
     load_geo60_encoder,
 )
-from optic_nerve.__main__ import run_cli
+from optic_nerve.__main__ import TRACKING_ONLY_BANNER, run_cli
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BANK_PATH = REPO_ROOT / "assets" / "cctv_bank_512.npz"
@@ -157,6 +162,139 @@ class TestOpticNerveSmoke(unittest.TestCase):
                 self.assertIn(k, cls_ev["payload"])
             self.assertEqual(cls_ev["payload"]["class"], "pedestrian")
             self.assertEqual(cls_ev["payload"]["confidence_tier"], "FAST_IDENTIFIED")
+
+    def test_tracking_only_mode_without_plugin_emits_unclassified_and_banner(self) -> None:
+        self.assertEqual(__version__, "0.8.1")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            vid_in = Path(tmpdir) / "in.mp4"
+            ev_no_plugin = Path(tmpdir) / "events_no_plugin.jsonl"
+            ev_missing_plugin = Path(tmpdir) / "events_missing_plugin.jsonl"
+            ev_valid_plugin = Path(tmpdir) / "events_valid_plugin.jsonl"
+
+            writer = cv2.VideoWriter(str(vid_in), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240))
+            rng = np.random.default_rng(7)
+            bg = rng.integers(90, 140, size=(240, 320, 3), dtype=np.uint8)
+            for t in range(36):
+                frame = bg.copy()
+                if 10 <= t < 26:
+                    cx = 40 + (t - 10) * 10
+                    cv2.rectangle(frame, (cx, 80), (cx + 36, 170), (20, 30, 210), -1)
+                writer.write(frame)
+            writer.release()
+
+            # 1. Without --geo60-plugin -> stderr banner + strictly "unclassified" & confidence == 0.0
+            err_buf = io.StringIO()
+            out_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf), contextlib.redirect_stdout(out_buf):
+                rc = run_cli([
+                    "--source", str(vid_in),
+                    "--bank", str(BANK_PATH),
+                    "--emit-events", str(ev_no_plugin),
+                    "--node-id", "cam-oob-01",
+                    "--max-frames", "36",
+                    "--warmup-frames", "8",
+                    "--heartbeat-frames", "10",
+                    "--no-slm",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertIn(TRACKING_ONLY_BANNER, err_buf.getvalue())
+
+            events = [
+                json.loads(ln)
+                for ln in ev_no_plugin.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            self.assertGreater(len(events), 0)
+            created_evs = [e for e in events if e["event_type"] == "track_created"]
+            classified_evs = [e for e in events if e["event_type"] == "track_classified"]
+            lost_evs = [e for e in events if e["event_type"] == "track_lost"]
+            self.assertGreaterEqual(len(created_evs), 1)
+            self.assertGreaterEqual(len(classified_evs), 1)
+
+            bank_classes = set(Geo60_512Index(BANK_PATH).class_labels)
+            for ev in events:
+                self.assertEqual(ev["schema_version"], SCHEMA_VERSION)
+                self.assertEqual(ev["payload"].get("mode"), TRACKING_ONLY_MODE)
+
+            for ev in created_evs:
+                p = ev["payload"]
+                self.assertEqual(p["label"], UNCLASSIFIED_LABEL)
+                self.assertEqual(p["confidence"], 0.0)
+                self.assertNotIn(p["label"], bank_classes)
+
+            for ev in classified_evs:
+                p = ev["payload"]
+                self.assertEqual(p["class"], UNCLASSIFIED_LABEL)
+                self.assertEqual(p["label"], UNCLASSIFIED_LABEL)
+                self.assertEqual(p["confidence"], 0.0)
+                self.assertEqual(p["confidence_tier"], "TRACKING_ONLY")
+                self.assertEqual(p["dist_l1"], -1)
+                self.assertFalse(p["slm_invoked"])
+                self.assertNotIn(p["class"], bank_classes)
+
+            for ev in lost_evs:
+                self.assertEqual(ev["payload"]["final_class"], UNCLASSIFIED_LABEL)
+
+            # 2. Nonexistent --geo60-plugin path -> graceful tracking-only banner, zero random tags
+            err_missing = io.StringIO()
+            with contextlib.redirect_stderr(err_missing), contextlib.redirect_stdout(io.StringIO()):
+                rc_m = run_cli([
+                    "--source", str(vid_in),
+                    "--geo60-plugin", str(Path(tmpdir) / "does_not_exist.py"),
+                    "--emit-events", str(ev_missing_plugin),
+                    "--max-frames", "30",
+                    "--warmup-frames", "8",
+                    "--no-slm",
+                ])
+            self.assertEqual(rc_m, 0)
+            self.assertIn(TRACKING_ONLY_BANNER, err_missing.getvalue())
+            m_events = [
+                json.loads(ln)
+                for ln in ev_missing_plugin.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            for ev in m_events:
+                if ev["event_type"] == "track_classified":
+                    self.assertEqual(ev["payload"]["class"], UNCLASSIFIED_LABEL)
+                    self.assertEqual(ev["payload"]["confidence"], 0.0)
+
+            # 3. Valid --geo60-plugin -> NO tracking-only banner, real classification preserved
+            idx = Geo60_512Index(BANK_PATH)
+            expected_cls = idx.class_labels[0]
+            proto_bytes = idx.descriptors[0].tolist()
+            plugin_file = Path(tmpdir) / "valid_plugin.py"
+            plugin_file.write_text(
+                "import numpy as np\n"
+                f"_PROTO = np.array({proto_bytes!r}, dtype=np.uint8)\n"
+                "def encode_mask_512(mask_256):\n"
+                "    return _PROTO.copy()\n",
+                encoding="utf-8",
+            )
+            err_valid = io.StringIO()
+            with contextlib.redirect_stderr(err_valid), contextlib.redirect_stdout(io.StringIO()):
+                rc_v = run_cli([
+                    "--source", str(vid_in),
+                    "--bank", str(BANK_PATH),
+                    "--geo60-plugin", f"{plugin_file}:encode_mask_512",
+                    "--emit-events", str(ev_valid_plugin),
+                    "--max-frames", "36",
+                    "--warmup-frames", "8",
+                    "--no-slm",
+                ])
+            self.assertEqual(rc_v, 0)
+            self.assertNotIn(TRACKING_ONLY_BANNER, err_valid.getvalue())
+            v_events = [
+                json.loads(ln)
+                for ln in ev_valid_plugin.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+            v_cls = [e for e in v_events if e["event_type"] == "track_classified"]
+            self.assertGreaterEqual(len(v_cls), 1)
+            for ev in v_cls:
+                self.assertEqual(ev["payload"]["class"], expected_cls)
+                self.assertEqual(ev["payload"]["dist_l1"], 0)
+                self.assertNotIn("mode", ev["payload"])
 
 
 if __name__ == "__main__":

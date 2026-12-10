@@ -126,12 +126,14 @@ class TemporalTracker:
         max_missed: int = 6,
         max_centroid_dist: float = 0.14,
         min_iou_or_dist_ok: float = 0.05,
+        tracking_only: bool = False,
     ) -> None:
         self.window_size = window_size
         self.mature_frames = mature_frames
         self.max_missed = max_missed
         self.max_centroid_dist = max_centroid_dist
         self.min_iou_or_dist_ok = min_iou_or_dist_ok
+        self.tracking_only = bool(tracking_only)
         self._next_id = 1
         self.active_tracks: Dict[int, TrackState] = {}
         self.finished_tracks: List[TrackState] = []
@@ -167,17 +169,30 @@ class TemporalTracker:
                 assignments.append((tid, di))
 
         frame_outputs: List[Dict[str, Any]] = []
+        mode_tag = "tracking_only" if self.tracking_only else None
         for tid, di in assignments:
             tr = self.active_tracks[tid]
             tr.age += 1
             raw_lbl, stable_lbl = tr.add_observation(frame_idx, detections[di])
+            if self.tracking_only:
+                raw_lbl = "unclassified"
+                stable_lbl = "unclassified"
+                tr.last_raw_label = "unclassified"
+                tr.last_stable_label = "unclassified"
             just_resolved = self._maybe_resolve_track_event(tr, frame_idx, cortex)
             if emitter is not None and tr.event_resolved:
-                cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else -1
-                cur_m = float(detections[di].get("margin_1_2", 0.0))
-                cur_tier = "LOW_SIGNAL" if cur_d1 > 4000 else tr.event_verdict
+                if self.tracking_only:
+                    cur_d1 = -1
+                    cur_m = 0.0
+                    cur_tier = "TRACKING_ONLY"
+                    conf_override: Optional[float] = 0.0
+                else:
+                    cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else -1
+                    cur_m = float(detections[di].get("margin_1_2", 0.0))
+                    cur_tier = "LOW_SIGNAL" if cur_d1 > 4000 else tr.event_verdict
+                    conf_override = None
                 if just_resolved or stable_lbl != tr.last_emitted_class or cur_tier != tr.last_emitted_tier:
-                    slm_used = tr.event_provider.startswith("ollama:")
+                    slm_used = (not self.tracking_only) and tr.event_provider.startswith("ollama:")
                     lat = (tr.event_slm_ms + vision_ms) if (just_resolved and slm_used) else vision_ms
                     emitter.emit_track_classified(
                         frame_idx=frame_idx,
@@ -189,6 +204,8 @@ class TemporalTracker:
                         bbox=tr.bbox,
                         slm_invoked=bool(just_resolved and slm_used),
                         latency_ms=lat,
+                        confidence=conf_override,
+                        mode=mode_tag,
                     )
                     tr.last_emitted_class = stable_lbl
                     tr.last_emitted_tier = cur_tier
@@ -214,6 +231,12 @@ class TemporalTracker:
                 window_size=self.window_size,
             )
             raw_lbl, stable_lbl = tr.add_observation(frame_idx, det)
+            if self.tracking_only:
+                raw_lbl = "unclassified"
+                stable_lbl = "unclassified"
+                tr.last_raw_label = "unclassified"
+                tr.last_stable_label = "unclassified"
+                tr.event_label = "unclassified"
             self.active_tracks[tid] = tr
             if emitter is not None:
                 emitter.emit_track_created(
@@ -221,6 +244,9 @@ class TemporalTracker:
                     track_id=tid,
                     bbox=tr.bbox,
                     area_ratio=float(det.get("area_ratio", 0.0)),
+                    label="unclassified" if self.tracking_only else None,
+                    confidence=0.0 if self.tracking_only else None,
+                    mode=mode_tag,
                 )
             frame_outputs.append({
                 "track_id": tid,
@@ -239,9 +265,10 @@ class TemporalTracker:
                     emitter.emit_track_lost(
                         frame_idx=frame_idx,
                         track_id=expired.track_id,
-                        final_class=expired.last_stable_label or "unknown",
+                        final_class="unclassified" if self.tracking_only else (expired.last_stable_label or "unknown"),
                         duration_frames=max(1, expired.last_frame - expired.first_frame + 1),
                         total_detections=expired.total_detections,
+                        mode=mode_tag,
                     )
 
         return frame_outputs
@@ -254,6 +281,13 @@ class TemporalTracker:
     ) -> bool:
         if tr.event_resolved or tr.age < self.mature_frames:
             return False
+        if self.tracking_only:
+            tr.event_resolved = True
+            tr.event_verdict = "TRACKING_ONLY"
+            tr.event_provider = "tracking_only"
+            tr.event_label = "unclassified"
+            tr.event_frame = frame_idx
+            return True
         dists = [int(h["top_3"][0]["dist_l1"]) for h in tr.history if h.get("top_3")]
         margins = [float(h.get("margin_1_2", 0.0)) for h in tr.history]
         if not dists:

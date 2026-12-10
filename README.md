@@ -1,4 +1,4 @@
-# Optic Nerve (`v0.8.0`)
+# Optic Nerve (`v0.8.1`)
 
 **Pure-CPU, fixed-point integer (`uint8` / Q8) visual perception and temporal tracking front-end for `Geo60-512`.**
 Runs fixed-camera motion detection, shadow suppression, shape matching, and multi-frame tracking at **72 FPS active / 720+ FPS idle** on CPU alone — no GPU, no neural networks, no `GrabCut`, and no `Watershed`.
@@ -64,7 +64,27 @@ Measured on real outdoor fixed-camera footage (`vtest.avi`, `768×576`, `10 FPS`
 
 Following the blackbox release methodology of `Geo60`:
 - `optic_nerve/_core/` ships `cue_consensus` and `fast_retina` as stripped compiled native extensions (`.so`) accompanied by public `.pyi` type stubs.
-- `optic_nerve/geo60_adapter.py` treats `Geo60-512` strictly as a pluggable blackbox returning `(512,) uint8` in $\mathbb{Z}_{240}$ (`[0..239]`). Attach an external `Geo60-512` binary encoder via `--geo60-plugin module.path:callable` or `GEO60_ENCODER_ENTRYPOINT`. Without an external plugin, a deterministic public placeholder encoder is used so offline tests and CLI checks remain self-contained.
+- `optic_nerve/geo60_adapter.py` treats `Geo60-512` strictly as a pluggable blackbox returning `(512,) uint8` in $\mathbb{Z}_{240}$ (`[0..239]`). Attach an external `Geo60-512` binary encoder via `--geo60-plugin module.path:callable`, `--geo60-plugin /path/to/plugin.py[:callable]`, or `GEO60_ENCODER_ENTRYPOINT`.
+
+### Running Without `--geo60-plugin` (Tracking-Only Mode)
+
+Out-of-the-box — when no `--geo60-plugin` is supplied (or the provided path does not exist) — Optic Nerve enters an explicit, transparent **Tracking-Only Mode** instead of emitting misleading placeholder classifications:
+
+- **Startup banner on `stderr`:**
+  ```text
+  [OPTIC NERVE] Running in TRACKING-ONLY mode (no --geo60-plugin loaded). Blobs will be emitted as "unclassified".
+  ```
+- **What runs out-of-the-box (pure CPU):** Q8 temporal EMA background model + idle gate short-circuit, cast-shadow suppression, 5-lane integer consensus motion detection, multi-object centroid/IoU tracking, video overlays, and versioned JSONL (`schema_version: "1.0"`) edge events compatible with `LEX MCP Bridge`.
+- **Deterministic neutral labels (zero random tags):** All `track_created`, `track_classified`, and `track_lost` events emit `label: "unclassified"` (`class: "unclassified"` / `final_class: "unclassified"`), `confidence: 0.0`, `confidence_tier: "TRACKING_ONLY"`, and `mode: "tracking_only"` (without matching placeholder vectors against the bank or invoking the SLM).
+- **Activating geometric classification:** Pass a compiled `Geo60-512` encoder binary or your own custom plugin implementing `encode(mask_256: np.ndarray) -> np.ndarray` (shape `(512,)`, dtype `uint8`, values in `[0..239]`):
+  ```bash
+  # Plug in a compiled Geo60-512 encoder or custom 512-byte Z_240 plugin
+  optic-nerve \
+    --source path/to/camera.mp4 \
+    --bank assets/cctv_bank_512.npz \
+    --geo60-plugin my_encoder_module:encode_mask_512 \
+    --emit-events events.jsonl
+  ```
 
 ---
 
