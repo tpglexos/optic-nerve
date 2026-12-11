@@ -41,6 +41,7 @@ from optic_nerve.geo60_adapter import (
     load_geo60_encoder,
     parse_prune_mode,
 )
+from optic_nerve.hud_renderer import HUD_HEIGHT, HUD_WIDTH, TelemetryHUDRenderer
 from optic_nerve.outdoor_guard import OutdoorMotionGuard, bg_lr_to_motion_shift
 from optic_nerve.slm_cortex import OllamaSLMCortex
 from optic_nerve.temporal_tracker import (
@@ -101,6 +102,9 @@ __all__ = [
     "project_bbox_to_ray",
     "is_tracking_only_provider",
     "load_geo60_encoder",
+    "HUD_WIDTH",
+    "HUD_HEIGHT",
+    "TelemetryHUDRenderer",
     "OutdoorMotionGuard",
     "bg_lr_to_motion_shift",
     "OllamaSLMCortex",

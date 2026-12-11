@@ -44,8 +44,11 @@ from optic_nerve import (
     UNKNOWN_LABEL,
     EventEmitter,
     Geo60_128Index,
+    HUD_HEIGHT,
+    HUD_WIDTH,
     OutdoorMotionGuard,
     PruneMode,
+    TelemetryHUDRenderer,
     TemporalBackgroundModel,
     TemporalTracker,
     __version__,
@@ -600,6 +603,93 @@ class TestOpticNerveV09(unittest.TestCase):
             self.assertGreaterEqual(len(spike_evs), 1)
             self.assertEqual(spike_evs[0]["payload"]["class"], "pedestrian")
             self.assertEqual(spike_evs[0]["payload"]["camera_id"], "cam-north-02")
+
+    def test_hud_renderer_1280x720_and_cli_flag(self) -> None:
+        """
+        Verify v0.9.0 TelemetryHUDRenderer (`--hud`) & `--video`/`--save-video` CLI aliases:
+          - Renders exact 1280x720 uint8 BGR canvas with live 16x8 bytecode, Slot-0 weights,
+            Top-3 L1 ranking, latency sparkline, and trajectory trail.
+          - End-to-end CLI `--video ... --hud --save-video ...` produces a 1280x720 MP4.
+        """
+        idx = Geo60_128Index(BANK_PATH)
+        hud = TelemetryHUDRenderer(
+            version=__version__,
+            bank_ram_kib=idx.ram_kib,
+            bank_name="cctv_bank_128",
+            has_avx2=idx.has_avx2,
+            prune_mode_name="conservative",
+        )
+        frame = np.full((240, 320, 3), 90, dtype=np.uint8)
+        mask = np.zeros((256, 256), dtype=np.uint8)
+        cv2.rectangle(mask, (90, 40), (166, 216), 255, -1)
+        det = {
+            "bbox": [0.35, 0.25, 0.14, 0.36],
+            "area_ratio": 0.05,
+            "confidence": 0.72,
+            "margin_1_2": 0.31,
+            "classification_skipped": False,
+            "top_3": [
+                {"class": "pedestrian", "dist_l1": 378},
+                {"class": "animal", "dist_l1": 620},
+                {"class": "vehicle", "dist_l1": 740},
+            ],
+        }
+        tu = {
+            "track_id": 1,
+            "bbox": [0.35, 0.25, 0.14, 0.36],
+            "stable_label": "pedestrian",
+            "locked_label": "pedestrian",
+            "event_verdict": "FAST_IDENTIFIED",
+            "entropy_hold": False,
+            "is_ghost": False,
+        }
+        out_img = hud.render_frame(
+            frame,
+            frame_idx=25,
+            dets=[det],
+            track_updates=[tu],
+            masks_256=[mask],
+            bytecodes=[idx.descriptors[0]],
+            frame_ms=34.2,
+            live_fps=29.2,
+            encoder_calls=4,
+            encoder_skips=12,
+            active_track_ids=[1],
+        )
+        self.assertEqual(out_img.shape, (HUD_HEIGHT, HUD_WIDTH, 3))
+        self.assertEqual(out_img.dtype, np.uint8)
+        self.assertGreater(int(out_img.max()), 150)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            vid_in = Path(tmpdir) / "in.mp4"
+            vid_out = Path(tmpdir) / "hud_out.mp4"
+            writer = cv2.VideoWriter(str(vid_in), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (320, 240))
+            rng = np.random.default_rng(11)
+            bg = rng.integers(85, 135, size=(240, 320, 3), dtype=np.uint8)
+            for t in range(24):
+                fr = bg.copy()
+                if t >= 8:
+                    cx = 40 + (t - 8) * 10
+                    cv2.rectangle(fr, (cx, 70), (cx + 34, 170), (20, 35, 220), -1)
+                writer.write(fr)
+            writer.release()
+
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = run_cli([
+                    "--video", str(vid_in),
+                    "--bank", str(BANK_PATH),
+                    "--hud",
+                    "--save-video", str(vid_out),
+                    "--max-frames", "24",
+                    "--warmup-frames", "6",
+                    "--no-slm",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(vid_out.is_file() and vid_out.stat().st_size > 0)
+            cap = cv2.VideoCapture(str(vid_out))
+            self.assertEqual(int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), HUD_WIDTH)
+            self.assertEqual(int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)), HUD_HEIGHT)
+            cap.release()
 
 
 if __name__ == "__main__":

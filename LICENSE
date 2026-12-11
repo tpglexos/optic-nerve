@@ -1,3 +1,17 @@
+DUAL LICENSE NOTICE — OPTIC NERVE v0.9.0
+Copyright (c) 2026 Tomás Perez Gorojovsky
+
+This repository is distributed under a dual license separating the open Python
+framework from the precompiled blackbox native binaries:
+
+===============================================================================
+PART A — PYTHON SOURCE CODE, HUD RENDERER, TESTS & DOCUMENTATION (MIT LICENSE)
+===============================================================================
+
+Applies to all Python files (`optic_nerve/*.py`, `tests/*.py`), configuration
+(`pyproject.toml`, `requirements.txt`), documentation (`README.md`), and demo
+media (`docs/media/*`).
+
 MIT License
 
 Copyright (c) 2026 Tomás Perez Gorojovsky
@@ -20,17 +34,22 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----
-Scope Note (Hybrid Open Wrapper / Blackbox Binary Release):
-1. Open Components (MIT): This MIT license applies exclusively to the public
-   Python wrapper (`optic_nerve/*.py`), public type stubs (`optic_nerve/_core/*.pyi`),
-   test suite (`tests/`), documentation (`README.md`), and packaging files
-   (`pyproject.toml`, `requirements.txt`).
-2. Compiled Blackbox Binaries (All Rights Reserved — Evaluation Only): The
-   precompiled native extensions in `optic_nerve/_core/*.so` (`cue_consensus`
-   and `fast_retina`) and the precomputed reference bank (`assets/cctv_bank_512.npz`)
-   remain the exclusive intellectual property of Tomás Perez Gorojovsky and are
-   provided strictly for non-commercial evaluation, testing, and reproducible
-   benchmarking. No commercial license, redistribution, or reverse-engineering
-   rights are granted for these binaries or for the proprietary Geo60-512
-   encoding engine.
+===============================================================================
+PART B — PRECOMPILED NATIVE BINARIES (PROPRIETARY EVALUATION LICENSE)
+===============================================================================
+
+Applies exclusively to the bundled binary shared library
+`optic_nerve/_bin/linux-x86_64/libgeo60.so` and compiled native core extensions
+under `optic_nerve/_core/*.so`.
+
+Copyright (c) 2026 Tomás Perez Gorojovsky — All Rights Reserved.
+
+1. Evaluation Grant: You are granted a non-exclusive, royalty-free right to
+   download, execute, and perform blackbox performance, latency, and accuracy
+   audits on the precompiled native binaries for non-commercial evaluation and
+   benchmark reproduction.
+2. Restrictions: You may NOT reverse engineer, decompile, disassemble, extract
+   internal algorithms or lookup tables from, modify, or commercially
+   redistribute or deploy the precompiled native binaries without prior written
+   commercial authorization from the Copyright Holder.
+3. No Warranty: The binaries are provided "AS IS" without warranty of any kind.

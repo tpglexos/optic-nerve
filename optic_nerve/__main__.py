@@ -30,6 +30,7 @@ from optic_nerve.geo60_adapter import (
     load_geo60_encoder,
     parse_prune_mode,
 )
+from optic_nerve.hud_renderer import HUD_HEIGHT, HUD_WIDTH, TelemetryHUDRenderer
 from optic_nerve.outdoor_guard import OutdoorMotionGuard
 from optic_nerve.slm_cortex import OllamaSLMCortex
 from optic_nerve.temporal_tracker import DEFAULT_HFOV_DEG, TemporalTracker
@@ -111,9 +112,10 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         prog="optic_nerve",
         description="Pure-CPU integer visual perception & temporal tracking powered by Geo60 128B AVX2.",
     )
-    parser.add_argument("--source", required=True, help="Path to input fixed-camera video (.mp4/.avi)")
+    parser.add_argument("--source", "--video", dest="source", required=True, help="Path to input fixed-camera video (.mp4/.avi)")
     parser.add_argument("--bank", default=None, help="Path to Geo60-128B reference bank (.npz; defaults to assets/cctv_bank_128.npz)")
-    parser.add_argument("--out", default=None, help="Optional path to write annotated output video (.mp4)")
+    parser.add_argument("--out", "--save-video", dest="out", default=None, help="Optional path to write annotated output video (.mp4)")
+    parser.add_argument("--hud", action="store_true", help="Render 1280x720 real-time telemetry HUD with 16x8 Geo60 128B bytecode inspector")
     parser.add_argument("--max-frames", type=int, default=200, help="Maximum frames to process (default: 200)")
     parser.add_argument("--warmup-frames", type=int, default=15, help="Q8 background warmup frames (default: 15)")
     parser.add_argument("--geo60-lib", default=None, help="Optional path to libgeo60.so (defaults to GEO60_LIB_PATH or bundled binary)")
@@ -217,7 +219,10 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                 raise FileNotFoundError("--bank is required when default assets/cctv_bank_128.npz is absent")
 
     bank_kib = index.disk_kib if index is not None else 0.0
+    bank_ram_kib = index.ram_kib if index is not None else 0.0
     bank_items = index.num_items if index is not None else 0
+    bank_stem = index.bank_path.stem if index is not None else "none"
+    has_avx2 = index.has_avx2 if index is not None else False
 
     use_slm = bool(args.slm and not args.no_slm and not tracking_only)
     cortex: Optional[OllamaSLMCortex] = None
@@ -226,10 +231,24 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         if c.is_available():
             cortex = c
 
+    use_hud = bool(args.hud)
+    hud: Optional[TelemetryHUDRenderer] = (
+        TelemetryHUDRenderer(
+            version=__version__,
+            bank_ram_kib=bank_ram_kib,
+            bank_name=bank_stem,
+            has_avx2=has_avx2,
+            prune_mode_name=prune_mode.name.lower(),
+        )
+        if use_hud
+        else None
+    )
+
     writer = None
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        writer = cv2.VideoWriter(args.out, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+        out_size = (HUD_WIDTH, HUD_HEIGHT) if use_hud else (w, h)
+        writer = cv2.VideoWriter(args.out, cv2.VideoWriter_fourcc(*"mp4v"), fps, out_size)
 
     emitter: Optional[EventEmitter] = (
         EventEmitter(args.emit_events, node_id=args.node_id, camera_id=args.camera_id) if args.emit_events else None
@@ -289,12 +308,27 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                     motion_shift=guard.select_motion_shift(is_warmup=True, has_active_tracks=False),
                 )
                 if writer is not None:
-                    writer.write(
-                        _draw_overlay(
-                            frame, fidx, [], [], 0.0, bank_kib, tracker.slm_calls_total,
-                            is_warmup=True, tracking_only=tracking_only,
+                    if hud is not None:
+                        writer.write(
+                            hud.render_frame(
+                                frame,
+                                frame_idx=fidx,
+                                dets=[],
+                                track_updates=[],
+                                encoder_calls=encoder_calls_total,
+                                encoder_skips=encoder_skips_total,
+                                active_track_ids=[],
+                                is_warmup=True,
+                                tracking_only=tracking_only,
+                            )
                         )
-                    )
+                    else:
+                        writer.write(
+                            _draw_overlay(
+                                frame, fidx, [], [], 0.0, bank_kib, tracker.slm_calls_total,
+                                is_warmup=True, tracking_only=tracking_only,
+                            )
+                        )
                 continue
 
             eval_frames += 1
@@ -323,12 +357,28 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                 tracker.update(fidx, [], cortex=cortex, emitter=emitter, vision_ms=t_ret)
                 live_fps = 1000.0 / max(0.1, t_ret)
                 if writer is not None:
-                    writer.write(
-                        _draw_overlay(
-                            frame, fidx, [], [], live_fps, bank_kib, tracker.slm_calls_total,
-                            tracking_only=tracking_only,
+                    if hud is not None:
+                        writer.write(
+                            hud.render_frame(
+                                frame,
+                                frame_idx=fidx,
+                                dets=[],
+                                track_updates=[],
+                                frame_ms=t_ret,
+                                live_fps=live_fps,
+                                encoder_calls=encoder_calls_total,
+                                encoder_skips=encoder_skips_total,
+                                active_track_ids=list(tracker.active_tracks.keys()),
+                                tracking_only=tracking_only,
+                            )
                         )
-                    )
+                    else:
+                        writer.write(
+                            _draw_overlay(
+                                frame, fidx, [], [], live_fps, bank_kib, tracker.slm_calls_total,
+                                tracking_only=tracking_only,
+                            )
+                        )
                 frame_state = "IDLE"
             else:
                 strict_fg = guard.update_shadow_mask(
@@ -346,19 +396,39 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                     tracker.update(fidx, [], cortex=cortex, emitter=emitter, vision_ms=t_ret)
                     live_fps = 1000.0 / max(0.1, t_ret)
                     if writer is not None:
-                        writer.write(
-                            _draw_overlay(
-                                frame, fidx, [], [], live_fps, bank_kib, tracker.slm_calls_total,
-                                tracking_only=tracking_only,
+                        if hud is not None:
+                            writer.write(
+                                hud.render_frame(
+                                    frame,
+                                    frame_idx=fidx,
+                                    dets=[],
+                                    track_updates=[],
+                                    frame_ms=t_ret,
+                                    live_fps=live_fps,
+                                    encoder_calls=encoder_calls_total,
+                                    encoder_skips=encoder_skips_total,
+                                    active_track_ids=list(tracker.active_tracks.keys()),
+                                    tracking_only=tracking_only,
+                                )
                             )
-                        )
+                        else:
+                            writer.write(
+                                _draw_overlay(
+                                    frame, fidx, [], [], live_fps, bank_kib, tracker.slm_calls_total,
+                                    tracking_only=tracking_only,
+                                )
+                            )
                     frame_state = "IDLE"
                 else:
                     t1 = time.perf_counter()
                     dets: List[Dict[str, Any]] = []
+                    det_masks: List[Optional[np.ndarray]] = []
+                    det_bytecodes: List[Optional[np.ndarray]] = []
                     for c, motion_energy in refined:
                         s = c.to_summary_dict()
                         s["motion_energy"] = round(motion_energy, 3)
+                        det_masks.append(c.mask_256)
+                        bc_vec: Optional[np.ndarray] = None
                         if tracking_only or index is None:
                             s["top_3"] = [{"class": UNCLASSIFIED_LABEL, "dist_l1": -1}]
                             s["margin_1_2"] = 0.0
@@ -375,6 +445,7 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                             else:
                                 encoder_calls_total += 1
                                 vec = encoder_fn(c.mask_256)
+                                bc_vec = vec
                                 res = index.search_128(
                                     vec,
                                     top_k=3,
@@ -389,6 +460,7 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                                 s["label"] = res["label"]
                                 s["below_min_confidence"] = res["below_min_confidence"]
                                 s["above_max_entropy"] = res["above_max_entropy"]
+                        det_bytecodes.append(bc_vec)
                         dets.append(s)
                     vis_ms = t_ret + (time.perf_counter() - t1) * 1000.0
                     active_ms.append(vis_ms)
@@ -399,12 +471,30 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                         guard.heal_ghost_roi(bg_model, frame_small, ghost_bbox)
 
                     if writer is not None:
-                        writer.write(
-                            _draw_overlay(
-                                frame, fidx, dets, updates, live_fps, bank_kib, tracker.slm_calls_total,
-                                tracking_only=tracking_only,
+                        if hud is not None:
+                            writer.write(
+                                hud.render_frame(
+                                    frame,
+                                    frame_idx=fidx,
+                                    dets=dets,
+                                    track_updates=updates,
+                                    masks_256=det_masks,
+                                    bytecodes=det_bytecodes,
+                                    frame_ms=vis_ms,
+                                    live_fps=live_fps,
+                                    encoder_calls=encoder_calls_total,
+                                    encoder_skips=encoder_skips_total,
+                                    active_track_ids=list(tracker.active_tracks.keys()),
+                                    tracking_only=tracking_only,
+                                )
                             )
-                        )
+                        else:
+                            writer.write(
+                                _draw_overlay(
+                                    frame, fidx, dets, updates, live_fps, bank_kib, tracker.slm_calls_total,
+                                    tracking_only=tracking_only,
+                                )
+                            )
                     frame_state = "ACTIVE"
 
             if emitter is not None and (eval_frames % hb_interval == 0):
