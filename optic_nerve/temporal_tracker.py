@@ -16,6 +16,7 @@ from optic_nerve.event_emitter import EventEmitter
 from optic_nerve.geo60_adapter import (
     DEFAULT_MAX_TOPK_ENTROPY,
     DEFAULT_MIN_CONFIDENCE,
+    DIST_LOW_SIGNAL_MIN,
     UNCLASSIFIED_LABEL,
     UNKNOWN_LABEL,
     dist_l1_to_confidence,
@@ -287,8 +288,8 @@ class TrackState:
             conf = float(h["confidence"]) if "confidence" in h and h["confidence"] is not None else dist_l1_to_confidence(d1_int)
             if h.get("below_min_confidence") or (d1_int >= 0 and conf < float(min_confidence)):
                 continue
-            d1 = max(100.0, float(d1_int))
-            weights[cls] = weights.get(cls, 0.0) + (1000.0 / d1)
+            d1 = max(25.0, float(d1_int))
+            weights[cls] = weights.get(cls, 0.0) + (250.0 / d1)
         return max(weights.items(), key=lambda kv: kv[1])[0] if weights else UNKNOWN_LABEL
 
     def summary_dict(self) -> Dict[str, Any]:
@@ -586,7 +587,7 @@ class TemporalTracker:
                 else:
                     cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else tr.last_dist_l1
                     cur_m = float(detections[di].get("margin_1_2", 0.0))
-                    cur_tier = "LOW_SIGNAL" if (cur_d1 > 4000 or stable_lbl == UNKNOWN_LABEL) else tr.event_verdict
+                    cur_tier = "LOW_SIGNAL" if (cur_d1 > DIST_LOW_SIGNAL_MIN or stable_lbl == UNKNOWN_LABEL) else tr.event_verdict
                     conf_override = float(detections[di].get("confidence", tr.last_confidence))
                 if just_resolved or stable_lbl != tr.last_emitted_class or cur_tier != tr.last_emitted_tier:
                     slm_used = (not self.tracking_only) and tr.event_provider.startswith("ollama:")

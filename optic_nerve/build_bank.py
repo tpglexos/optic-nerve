@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-optic_nerve.build_bank — Custom Geo60-512 Descriptor Bank (.npz) Builder.
+optic_nerve.build_bank — Custom Geo60-128B Descriptor Bank (.npz) Builder.
 
 Compiles a directory of class-organized reference images into a compact,
-binary-compatible `.npz` bank consumable by `Geo60_512Index` and `optic-nerve`,
-using any `--geo60-plugin` (local binary or remote Tailscale gateway plugin).
+64-byte-alignable 128 B `.npz` bank consumable by `Geo60_128Index` and `optic-nerve`,
+using the bundled native `libgeo60.so` binary by default (or an optional `--geo60-plugin`).
 
 Directory layout expected under `--input-dir`:
     dataset/
@@ -17,8 +17,7 @@ Directory layout expected under `--input-dir`:
 Usage:
     python3 -m optic_nerve.build_bank \
         --input-dir ./dataset \
-        --output ./custom_bank.npz \
-        --geo60-plugin /path/to/plugin.py:encode_mask
+        --output ./custom_bank_128.npz
 """
 from __future__ import annotations
 
@@ -30,8 +29,10 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
+from optic_nerve._geo60_ffi import GEO60_BYTECODE_LEN, PruneMode
 from optic_nerve.geo60_adapter import (
     Geo60EncoderFn,
+    get_geo60_engine,
     is_tracking_only_provider,
     load_geo60_encoder,
 )
@@ -220,17 +221,18 @@ def generate_morph_variants(
     return variants
 
 
-def z240_l1_distance_matrix(descriptors: np.ndarray) -> np.ndarray:
-    """Compute exact pairwise circular L1 distance matrix in Z_240 for (N, 512) uint8 descriptors."""
+def geo60_128_distance_matrix(
+    descriptors: np.ndarray,
+    *,
+    lib_path: Optional[Path | str] = None,
+) -> np.ndarray:
+    """Compute exact pairwise 128 B Micro-VM distance matrix via native `libgeo60.so`."""
     n = int(descriptors.shape[0])
     if n == 0:
         return np.zeros((0, 0), dtype=np.int32)
-    desc_i16 = np.asarray(descriptors, dtype=np.int16)
-    dmat = np.zeros((n, n), dtype=np.int32)
-    for i in range(n):
-        diff = np.abs(desc_i16 - desc_i16[i : i + 1])
-        dmat[i] = np.minimum(diff, 240 - diff).sum(axis=1, dtype=np.int32)
-    return dmat
+    eng = get_geo60_engine(lib_path=lib_path)
+    dmat, _ = eng.pairwise_matrix_128(descriptors, prune_mode=PruneMode.OFF)
+    return dmat.astype(np.int32)
 
 
 def _compute_quality_report(
@@ -238,8 +240,10 @@ def _compute_quality_report(
     labels: np.ndarray,
     class_names: Sequence[str],
     image_counts: Dict[str, int],
+    *,
+    lib_path: Optional[Path | str] = None,
 ) -> Dict[str, Any]:
-    dmat = z240_l1_distance_matrix(descriptors)
+    dmat = geo60_128_distance_matrix(descriptors, lib_path=lib_path)
     class_stats: List[Dict[str, Any]] = []
     for cid, cname in enumerate(class_names):
         idxs = np.where(labels == cid)[0]
@@ -320,6 +324,7 @@ def build_bank(
     output_path: Path | str,
     *,
     geo60_plugin: Optional[str] = None,
+    geo60_lib: Optional[Path | str] = None,
     encoder_fn: Optional[Geo60EncoderFn] = None,
     mask_mode: str = "auto",
     bg_image: Optional[Path | str] = None,
@@ -328,17 +333,18 @@ def build_bank(
     quiet: bool = False,
 ) -> Dict[str, Any]:
     """
-    Build a binary-compatible Geo60-512 `.npz` bank from class subdirectories.
+    Build a binary-compatible Geo60-128B `.npz` bank from class subdirectories.
+    Uses bundled `libgeo60.so` by default when neither `encoder_fn` nor `geo60_plugin` is specified.
     """
     in_dir = Path(input_dir)
     out_path = Path(output_path)
 
     if encoder_fn is None:
-        if not geo60_plugin:
-            raise ValueError("--geo60-plugin is required to build a Geo60-512 bank")
-        enc, provider_name = load_geo60_encoder(geo60_plugin)
+        enc, provider_name = load_geo60_encoder(geo60_plugin, lib_path=geo60_lib)
         if is_tracking_only_provider(provider_name):
-            raise FileNotFoundError(f"Could not load --geo60-plugin {geo60_plugin!r} ({provider_name})")
+            raise FileNotFoundError(
+                f"Could not load Geo60-128B encoder ({provider_name}); ensure libgeo60.so or --geo60-plugin is available"
+            )
     else:
         enc = encoder_fn
         provider_name = "callable"
@@ -383,10 +389,8 @@ def build_bank(
             variants = generate_morph_variants(mask_256, min_area=min_area) if morph_variants else [("orig", mask_256)]
             for vtag, vmask in variants:
                 vec = np.asarray(enc(vmask), dtype=np.uint8).ravel()
-                if vec.shape != (512,):
-                    raise ValueError(f"Encoder must return 512 bytes, got shape={vec.shape}")
-                if int(vec.max()) > 239:
-                    vec = (vec % 240).astype(np.uint8)
+                if vec.shape != (GEO60_BYTECODE_LEN,):
+                    raise ValueError(f"Encoder must return {GEO60_BYTECODE_LEN} bytes, got shape={vec.shape}")
                 proto_name = f"{cname}_{img_path.stem}" if vtag == "orig" else f"{cname}_{img_path.stem}_{vtag}"
                 class_protos.append((vec, proto_name))
 
@@ -420,7 +424,7 @@ def build_bank(
     )
 
     disk_kib = out_path.stat().st_size / 1024.0
-    quality = _compute_quality_report(descriptors, labels, class_names, image_counts)
+    quality = _compute_quality_report(descriptors, labels, class_names, image_counts, lib_path=geo60_lib)
     summary: Dict[str, Any] = {
         "output_path": str(out_path),
         "provider": provider_name,
@@ -468,14 +472,19 @@ build_bank_from_dir = build_bank
 def run_cli(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python3 -m optic_nerve.build_bank",
-        description="Build a custom Geo60-512 descriptor bank (.npz) from class-organized image folders.",
+        description="Build a custom Geo60-128B descriptor bank (.npz) from class-organized image folders.",
     )
     parser.add_argument("--input-dir", required=True, help="Root folder containing one subfolder per class")
     parser.add_argument("--output", required=True, help="Destination .npz descriptor bank path")
     parser.add_argument(
+        "--geo60-lib",
+        default=None,
+        help="Optional path to libgeo60.so (defaults to GEO60_LIB_PATH or bundled binary)",
+    )
+    parser.add_argument(
         "--geo60-plugin",
-        required=True,
-        help="Geo60-512 encoder plugin spec ('module:fn' or '/path/to/plugin.py:fn')",
+        default=None,
+        help="Optional custom 128B encoder plugin spec ('module:fn' or '/path/to/plugin.py:fn')",
     )
     parser.add_argument(
         "--mask-mode",
@@ -502,6 +511,7 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         input_dir=args.input_dir,
         output_path=args.output,
         geo60_plugin=args.geo60_plugin,
+        geo60_lib=args.geo60_lib,
         mask_mode=args.mask_mode,
         bg_image=args.bg_image,
         morph_variants=bool(args.morph_variants),

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-CLI entrypoint for Optic Nerve v0.8.3:
-    python -m optic_nerve --source <video.mp4|avi> [--bank <bank.npz>] [--geo60-plugin <spec>] [--out <out.mp4>] [--no-slm]
+CLI entrypoint for Optic Nerve v0.9.0 (powered by native 128B Geo60 AVX2):
+    python -m optic_nerve --source <video.mp4|avi> [--bank <bank_128.npz>] [--prune-mode conservative] [--out <out.mp4>] [--no-slm]
 """
 from __future__ import annotations
 
@@ -22,11 +22,13 @@ from optic_nerve.event_emitter import DEFAULT_CAMERA_ID, EventEmitter
 from optic_nerve.geo60_adapter import (
     DEFAULT_MAX_TOPK_ENTROPY,
     DEFAULT_MIN_CONFIDENCE,
+    DIST_LOW_SIGNAL_MIN,
     UNCLASSIFIED_LABEL,
     UNKNOWN_LABEL,
-    Geo60_512Index,
+    Geo60_128Index,
     is_tracking_only_provider,
     load_geo60_encoder,
+    parse_prune_mode,
 )
 from optic_nerve.outdoor_guard import OutdoorMotionGuard
 from optic_nerve.slm_cortex import OllamaSLMCortex
@@ -41,7 +43,7 @@ LABEL_COLORS = {
 }
 
 TRACKING_ONLY_BANNER = (
-    '[OPTIC NERVE] Running in TRACKING-ONLY mode (no --geo60-plugin loaded). '
+    '[OPTIC NERVE] Running in TRACKING-ONLY mode (Geo60 classifier disabled or unavailable). '
     'Blobs will be emitted as "unclassified".'
 )
 
@@ -60,7 +62,7 @@ def _draw_overlay(
     vis = frame_bgr.copy()
     h, w = vis.shape[:2]
     cv2.rectangle(vis, (0, 0), (w, 32), (18, 20, 26), -1)
-    mode_str = "TRACKING-ONLY" if tracking_only else f"Bank {bank_kib:.1f} KiB"
+    mode_str = "TRACKING-ONLY" if tracking_only else f"128B Bank {bank_kib:.1f} KiB"
     if is_warmup:
         hud = f"Optic Nerve v{__version__} | F{frame_idx:03d} | Q8 BG WARMUP | {mode_str}"
         cv2.putText(vis, hud, (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (180, 200, 255), 1, cv2.LINE_AA)
@@ -89,7 +91,7 @@ def _draw_overlay(
                 disp_verdict, col = "LOW_CONF", LABEL_COLORS["unknown"]
             elif tu.get("locked_label"):
                 disp_verdict, col = "LOCKED", LABEL_COLORS.get(lbl, (200, 200, 200))
-            elif d1 > 4000:
+            elif d1 > DIST_LOW_SIGNAL_MIN:
                 disp_verdict, col = "LOW_SIGNAL", (145, 165, 195)
             else:
                 disp_verdict, col = str(tu["event_verdict"]), LABEL_COLORS.get(lbl, (200, 200, 200))
@@ -107,14 +109,22 @@ def _draw_overlay(
 def run_cli(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="optic_nerve",
-        description="Pure-CPU integer visual perception & temporal tracking for Geo60-512.",
+        description="Pure-CPU integer visual perception & temporal tracking powered by Geo60 128B AVX2.",
     )
     parser.add_argument("--source", required=True, help="Path to input fixed-camera video (.mp4/.avi)")
-    parser.add_argument("--bank", default=None, help="Path to Geo60-512 reference bank (.npz; optional in tracking-only mode)")
+    parser.add_argument("--bank", default=None, help="Path to Geo60-128B reference bank (.npz; defaults to assets/cctv_bank_128.npz)")
     parser.add_argument("--out", default=None, help="Optional path to write annotated output video (.mp4)")
     parser.add_argument("--max-frames", type=int, default=200, help="Maximum frames to process (default: 200)")
     parser.add_argument("--warmup-frames", type=int, default=15, help="Q8 background warmup frames (default: 15)")
-    parser.add_argument("--geo60-plugin", default=None, help="Optional Geo60-512 encoder entrypoint 'module:fn' or '/path/to/plugin.py[:fn]'")
+    parser.add_argument("--geo60-lib", default=None, help="Optional path to libgeo60.so (defaults to GEO60_LIB_PATH or bundled binary)")
+    parser.add_argument("--geo60-plugin", default=None, help="Optional custom 128B encoder plugin 'module:fn' or '/path/to/plugin.py[:fn]'")
+    parser.add_argument("--tracking-only", action="store_true", help="Run in TRACKING-ONLY mode (skip Geo60 classification, emit 'unclassified')")
+    parser.add_argument(
+        "--prune-mode",
+        choices=("off", "conservative", "moderate", "aggressive"),
+        default="conservative",
+        help="Slot-0 early-pruning mode for Geo60 128B Micro-VM search (default: conservative)",
+    )
     parser.add_argument("--slm", action="store_true", help="Enable optional local Ollama SLM cortex for gray-zone tracks")
     parser.add_argument("--no-slm", action="store_true", help="Disable SLM cortex (default)")
     parser.add_argument("--slm-model", default="qwen2.5:1.5b", help="Ollama model name (default: qwen2.5:1.5b)")
@@ -185,20 +195,26 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     fps = float(cap.get(cv2.CAP_PROP_FPS)) or 10.0
 
-    encoder_fn, encoder_name = load_geo60_encoder(args.geo60_plugin)
+    prune_mode = parse_prune_mode(args.prune_mode)
+    encoder_fn, encoder_name = load_geo60_encoder(
+        args.geo60_plugin,
+        lib_path=args.geo60_lib,
+        tracking_only=bool(args.tracking_only),
+    )
     tracking_only = is_tracking_only_provider(encoder_name)
     if tracking_only:
         print(TRACKING_ONLY_BANNER, file=sys.stderr, flush=True)
 
-    index: Optional[Geo60_512Index] = None
-    if args.bank:
-        index = Geo60_512Index(args.bank)
-    elif not tracking_only:
-        default_bank = Path(__file__).resolve().parents[1] / "assets" / "cctv_bank_512.npz"
-        if default_bank.is_file():
-            index = Geo60_512Index(default_bank)
+    index: Optional[Geo60_128Index] = None
+    if not tracking_only:
+        if args.bank:
+            index = Geo60_128Index(args.bank, lib_path=args.geo60_lib, prune_mode=prune_mode)
         else:
-            raise FileNotFoundError("--bank is required when --geo60-plugin is loaded")
+            default_bank = Path(__file__).resolve().parents[1] / "assets" / "cctv_bank_128.npz"
+            if default_bank.is_file():
+                index = Geo60_128Index(default_bank, lib_path=args.geo60_lib, prune_mode=prune_mode)
+            else:
+                raise FileNotFoundError("--bank is required when default assets/cctv_bank_128.npz is absent")
 
     bank_kib = index.disk_kib if index is not None else 0.0
     bank_items = index.num_items if index is not None else 0
@@ -296,7 +312,6 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
 
             frame_diff = guard.compute_frame_diff(frame_small)
             if not cands:
-                # Keep MOG2 synced on idle frames at low overhead (every 4th idle frame or when cooling down)
                 if has_live or (eval_frames % 4 == 0):
                     guard.update_shadow_mask(
                         frame_small,
@@ -360,11 +375,12 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                             else:
                                 encoder_calls_total += 1
                                 vec = encoder_fn(c.mask_256)
-                                res = index.search_l1_z240(
+                                res = index.search_128(
                                     vec,
                                     top_k=3,
                                     min_confidence=args.min_confidence,
                                     max_topk_entropy=args.max_topk_entropy,
+                                    prune_mode=prune_mode,
                                 )
                                 s["top_3"] = [{"class": x["class"], "dist_l1": x["dist_l1"]} for x in res["top_k"]]
                                 s["margin_1_2"] = res["margin_1_2"]
@@ -415,14 +431,18 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     med_act = statistics.median(active_ms) if active_ms else 0.0
     act_fps = (1000.0 / med_act) if med_act > 0 else 0.0
     mode_label = "tracking_only" if tracking_only else "classified"
-    print(f"[Optic Nerve v{__version__}] mode={mode_label} | encoder={encoder_name} | bank={bank_items} protos ({bank_kib:.2f} KiB)", file=log_stream)
+    print(
+        f"[Optic Nerve v{__version__}] mode={mode_label} | encoder={encoder_name} | "
+        f"prune={prune_mode.name.lower()} | bank={bank_items} protos ({bank_kib:.2f} KiB)",
+        file=log_stream,
+    )
     print(f"  Frames evaluated : {eval_frames} (idle={len(idle_ms)}, active={len(active_ms)})", file=log_stream)
     print(f"  Active vision    : {med_act:.2f} ms median ({act_fps:.1f} FPS pure CPU)", file=log_stream)
     print(f"  Tracks / Jitter  : {jstat['total_tracks']} tracks ({jstat['matured_tracks']} matured, {jstat['locked_tracks']} locked) | jitter {jstat['raw_jitter_rate']:.1%} -> {jstat['stable_jitter_rate']:.1%} (-{jstat['jitter_reduction_pct']:.1f}%)", file=log_stream)
     if not tracking_only:
         total_enc_ops = encoder_calls_total + encoder_skips_total
         saved_pct = (100.0 * encoder_skips_total / total_enc_ops) if total_enc_ops > 0 else 0.0
-        print(f"  Geo60 calls      : {encoder_calls_total} ({encoder_skips_total} skipped via class lock, -{saved_pct:.1f}%)", file=log_stream)
+        print(f"  Geo60 128B calls : {encoder_calls_total} ({encoder_skips_total} skipped via class lock, -{saved_pct:.1f}%)", file=log_stream)
     print(f"  SLM calls        : {jstat['slm_calls_total']}", file=log_stream)
     if emitter is not None:
         print(f"  Events emitted   : {emitter.events_emitted} ({emitter.bytes_written / 1024.0:.2f} KiB) -> {args.emit_events} {emitter.counts_by_type}", file=log_stream)
