@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+*.mp4
+*.avi
+!docs/media/outdoor_shadow_stress.mp4
+!docs/media/optic_nerve_v09_preview.gif
+!docs/media/optic_nerve_v09_hud_frame.png
+!optic_nerve/_bin/linux-x86_64/libgeo60.so

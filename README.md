@@ -1,0 +1,145 @@
+# Optic Nerve `v1.0.0` — Pure-CPU Visual Perception & Temporal Tracking (Native `Geo60 128 B` AVX2)
+
+**100% CPU, zero-GPU visual perception, non-blocking async SLM arbiter, anti-ghost outdoor tracking, and 128-byte fixed-point geometric classification powered natively by `libgeo60.so` (AVX2 Slot-0 Micro-VM) with a built-in `1280×720` live telemetry `--hud`.**
+
+![Optic Nerve v1.0.0 Real-Time Telemetry HUD & Async SLM Preview](docs/media/optic_nerve_hero.gif)
+
+> **Live Pipeline Capture (`1`-thread CPU, `libgeo60.so` AVX2, `assets/cctv_bank_128.npz`, `250 ms` simulated slow SLM worker):**  
+> Shows crossing-trajectory ID preservation with `128 B` tie-breaking, Class Lock (`87.9%–90.0%` Geo60 skips), and non-blocking async gray-zone resolution with `0 ms` FPS stall.  
+> Also inspect the outdoor stress test: [Outdoor Shadow & Wind-Sway Stress Video (`docs/media/outdoor_shadow_stress.mp4`)](docs/media/outdoor_shadow_stress.mp4)
+
+---
+
+## Architecture & Boundary (`PART A — MIT` vs. `PART B — Blackbox`)
+
+```mermaid
+flowchart LR
+    subgraph PART_A["PART A — Open Python Framework (MIT)"]
+        VIN["Video Frame"] --> GUARD_IN["OutdoorMotionGuard (<=256px / MOG2 / Lab)"]
+        GUARD_IN --> GEO_IDX["Geo60_128Index (64B-Aligned Batch)"]
+        GEO_IDX --> TRK["TemporalTracker (deque=256 + 128B Tie-Break)"]
+        TRK -->|"JSONL v1.0 & HUD"| OUT["EventEmitter / TelemetryHUDRenderer"]
+        TRK -->|"Gray-Zone (0ms)"| Q8["Bounded Queue (maxsize=8)"]
+        Q8 --> SLM["OllamaSLMCortex (Daemon HTTP Worker)"]
+        SLM -.->|"Async Verdict (non-blocking)"| TRK
+    end
+
+    subgraph PART_B["PART B — Blackbox Native Binaries (Proprietary Evaluation)"]
+        RETINA["Retina & Cue Consensus (_core/*.so)"]
+        LIBGEO["libgeo60.so (128B AVX2 Micro-VM)"]
+    end
+
+    GUARD_IN --> RETINA
+    RETINA --> GEO_IDX
+    GEO_IDX <-->|"C ABI (64B aligned)"| LIBGEO
+    TRK <-.->|"geo60_distance_128"| LIBGEO
+```
+
+---
+
+## What's New in `v1.0.0` (Real-Time Async & Zero-Copy Pipeline Upgrade)
+
+1. **Non-Blocking Async SLM Worker (`slm_cortex.py`, `temporal_tracker.py`):** Offloads gray-zone Ollama HTTP queries onto a single background daemon thread fed by `queue.Queue(maxsize=8)`. The perception loop never blocks (`0 ms` HTTP stall, dropping cleanly when saturated) and applies completed verdicts asynchronously onto active tracks.
+2. **Zero Duplicate Resize / `Lab` & Batched Aligned FFI (`__main__.py`, `outdoor_guard.py`, `geo60_adapter.py`, `_geo60_ffi.py`):**
+   - Shares the pre-downscaled `<= 256 px` frame with the native retina stage, uses `cv2.threshold(..., THRESH_BINARY)` for MOG2 mask binarization, and caches a single per-frame `BGR2LAB` plane lazily for outdoor cast-shadow rejection and ghost healing.
+   - Replaces per-candidate `np.where` / `.copy()` overhead on binary `{0, 255}` `uint8` masks with direct in-place encoding into preallocated `64 B`-aligned `AlignedBank` rows and a single batched `geo60_search_batch_128` call per frame (`encode_and_search_batch`).
+3. **24/7 Bounded Memory & Crossing Track Tie-Breaking (`temporal_tracker.py`):**
+   - Bounds retired track history with `collections.deque(maxlen=256)` while preserving exact cumulative `jitter_summary()` counters for continuous 24/7 operation.
+   - Combines linear velocity prediction `(cx + vx, cy + vy)` with native `geo60_distance_128` appearance tie-breaking during crossing trajectories (keeping `128 B` re-encoding active whenever active tracks are in proximity).
+4. **Pre-Rendered Static HUD Template (`hud_renderer.py`):** Pre-renders static borders, cards, legends, region outlines, and fixed telemetry labels once into `_static_canvas`, resizes directly into the preallocated `1280×720` work canvas, and caches the locked inspector panels across unchanged frames (`-50.9%` HUD latency).
+5. **Native Bundled `Geo60 128 B` Engine (`libgeo60.so`) & Contracts Preserved:** Keeps full compatibility with `--geo60-lib`, `GEO60_LIB_PATH`, custom `--geo60-plugin`, `--tracking-only`, `JSONL v1.0` optical rays, and `python3 -m optic_nerve.build_bank`.
+
+---
+
+## Verified Benchmark: `v1.0.0` vs. `v0.9.0` (Single-Thread CPU, `640×480` Multi-Target Stress)
+
+![Optic Nerve v1.0.0 CPU Throughput, Async Tail Latency, and Memory Benchmarks](docs/media/benchmark_v1.png)
+
+Measured head-to-head in isolated `1`-thread CPU processes (`cv2.setNumThreads(1)`, `assets/cctv_bank_128.npz`, `PruneMode.CONSERVATIVE`):
+
+| Benchmark Condition | `v0.9.0` | **`v1.0.0`** | Improvement |
+|---|---:|---:|---:|
+| **`1,000` Frames Headless (`--no-slm`)** | `11.87 ms` p50 (`84.3 FPS`) | **`7.61 ms` p50 (`131.4 FPS`)** | **`+55.9%` FPS (`-35.9%` p50)** |
+| **`1,000` Frames `--hud` Stage (`1280×720`)** | `9.27 ms` p50 (`20.14 ms` total / `49.7 FPS`) | **`4.55 ms` p50 (`13.47 ms` total / `74.2 FPS`)** | **`2.04×` faster HUD (`+49.5%` FPS)** |
+| **`1,000` Frames w/ Slow `200 ms` SLM** | `227.71 ms` max (`81.7 FPS` p50) | **`15.85 ms` max (`103.4 FPS` p50, `10` SLM async)** | **`14.4×` lower max spike (`0 ms` block)** |
+| **`10,000` Frames Continuous (`500` Tracks)** | `500` retained (`4,641 KiB` heap) | **`256` capped (`2,412 KiB` heap, `0` ID swaps)** | **`-48.0%` Python heap (bounded 24/7)** |
+
+> **Outdoor Resilience Demo (`docs/media/outdoor_shadow_stress.mp4`):** [Watch `960×540` H.264 Outdoor Shadow, Wind-Sway & Lighting Stress Clip](docs/media/outdoor_shadow_stress.mp4) (`24 FPS`, `0.89 MiB`) showing cast-shadow trimming, stop-and-go persistence, `-26%` / `+9%` lighting swings, and wind-sway foliage expiry + healing.
+
+---
+
+## Quickstart & Real-Time Telemetry HUD (`--hud`)
+
+```bash
+pip install -r requirements.txt
+
+# 1. Run with the 1280x720 real-time telemetry HUD & live 16x8 Geo60 bytecode inspector
+python3 -m optic_nerve \
+    --video video.mp4 \
+    --hud \
+    --save-video out_hud.mp4 \
+    --prune-mode conservative \
+    --no-slm
+
+# 2. Headless JSONL v1.0 telemetry stream (with optical ray projection)
+python3 -m optic_nerve \
+    --source video.mp4 \
+    --emit-events events.jsonl \
+    --camera-id cam-01 \
+    --hfov 70.0 \
+    --no-slm
+
+# 3. Explicit TRACKING-ONLY mode (zero classification, emits "unclassified")
+python3 -m optic_nerve --video video.mp4 --tracking-only --emit-events events.jsonl --no-slm
+
+# 4. Override native binary path via env var or CLI flag
+GEO60_LIB_PATH=/path/to/libgeo60.so python3 -m optic_nerve --video video.mp4 --hud --save-video out.mp4 --no-slm
+```
+
+---
+
+## Building Custom `128 B` Descriptor Banks (`optic_nerve.build_bank`)
+
+Organize reference photos with **one subfolder per SKU / physical geometry**:
+
+```bash
+python3 -m optic_nerve.build_bank \
+    --input-dir ./dataset \
+    --output ./custom_bank_128.npz \
+    --mask-mode auto \
+    --morph-variants \
+    --min-area 64
+```
+
+| `--mask-mode` | Behavior |
+|---|---|
+| `auto` *(default)* | Tries `alpha` → `bg_diff` (when `--bg-image` is passed) → `otsu`. |
+| `alpha` | Uses RGBA alpha channel (`> 127`). Best for transparent cutouts. |
+| `bg_diff` | Computes `absdiff` against `--bg-image` + Otsu + morphology. Recommended for light parts on light backgrounds. |
+| `otsu` | Automatic polarity selection minimizing border touches. |
+
+---
+
+## Temporal Stability, Outdoor Hardening & Optical Ray Telemetry (`JSONL v1.0`)
+
+- **Track-Level Class Lock & Adaptive Cadence:** `--lock-votes 3`, `--recheck-interval 12`.
+- **Temporal Track Entropy Hold (`H_track`, `N=7`):** Freezes stable labels during crossing/occlusion spikes (`H > 0.70`) until stabilized (`< 0.45`), emitting `entropy_spike: true`.
+- **Outdoor Anti-Ghosting & Wind-Sway Expiry:** Strict MOG2 cast-shadow rejection (`> 200`), conservative learning rate (`--bg-lr 0.0015`), inter-frame delta ghost expiry (`--ghost-static-frames 16`), and wind-sway foliage expiry (`--sway-static-frames 22`) with automatic background healing (`heal_ghost_roi`).
+- **Cascaded `128 B` Uncertainty Gate:** `--min-confidence 0.45` (`dist_scale = 1350.0`) + `--max-topk-entropy 0.90` (`tau = 85.0`) rejecting out-of-domain clutter as `"unknown"`.
+- **Pinhole Optical Ray Kinematics (`--camera-id`, `--hfov 70.0`):** Every track event (`track_created`, `track_classified`, `track_lost`) includes `camera_id`, `ray_azimuth_deg`, `ray_elevation_deg`, `angular_vel_deg_s`, and `entropy_spike`.
+
+---
+
+## Verification & Unit Tests
+
+```bash
+python3 -B -W error -m unittest discover -s tests -p 'test_*.py' -v
+```
+
+---
+
+## License
+
+Dual licensed — see [LICENSE](LICENSE):
+- **Python framework, HUD renderer, tests & docs:** MIT License (`Copyright (c) 2026 Tomás Perez Gorojovsky`).
+- **Precompiled native binaries (`optic_nerve/_bin/linux-x86_64/libgeo60.so`, `optic_nerve/_core/*.so`):** Proprietary Evaluation License (free for downloading, execution, and blackbox auditing; reverse engineering and unlicensed commercial redistribution are prohibited).
