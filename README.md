@@ -66,6 +66,14 @@ Measured head-to-head in isolated `1`-thread CPU processes (`cv2.setNumThreads(1
 
 > **Outdoor Resilience Demo (`docs/media/outdoor_shadow_stress.mp4`):** [Watch `960×540` H.264 Outdoor Shadow, Wind-Sway & Lighting Stress Clip](docs/media/outdoor_shadow_stress.mp4) (`24 FPS`, `0.89 MiB`) showing cast-shadow trimming, stop-and-go persistence, `-26%` / `+9%` lighting swings, and wind-sway foliage expiry + healing.
 
+### Real CCTV Stress Capture (`vtest.avi`, `1280×720` HUD, Pure CPU)
+
+Captured directly from `python3 -m optic_nerve --hud --prune-mode conservative --no-slm` over `13.5 s` (`f430..f565`) of real fixed-camera outdoor CCTV (`vtest.avi`, `8.13 ms` median active vision / **`123.0 FPS`**, `35.6% → 1.6%` jitter reduction, `-95.5%`, `27` locked tracks, `366` skipped encoder calls), showing multi-pedestrian crossings, lamppost occlusion (`ENTROPY HOLD`), and live `16×8` `Geo60Bytecode` Class Lock (`1.86 MiB`, H.264 `yuv420p`):
+
+https://github.com/tpglexos/optic-nerve/raw/main/docs/media/real_cctv_stress.mp4
+
+[Watch / Download `real_cctv_stress.mp4` (`1280×720`, `1.86 MiB`)](docs/media/real_cctv_stress.mp4)
+
 ---
 
 ## Quickstart & Real-Time Telemetry HUD (`--hud`)
