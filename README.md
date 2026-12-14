@@ -68,7 +68,15 @@ Measured head-to-head in isolated `1`-thread CPU processes (`cv2.setNumThreads(1
 
 ### Real CCTV Stress Capture (`vtest.avi`, `1280×720` HUD, Pure CPU)
 
-Captured directly from `python3 -m optic_nerve --hud --prune-mode conservative --no-slm` over `13.5 s` (`f430..f565`) of real fixed-camera outdoor CCTV (`vtest.avi`, `8.13 ms` median active vision / **`123.0 FPS`**, `35.6% → 1.6%` jitter reduction, `-95.5%`, `27` locked tracks, `366` skipped encoder calls), showing multi-pedestrian crossings, lamppost occlusion (`ENTROPY HOLD`), and live `16×8` `Geo60Bytecode` Class Lock (`1.86 MiB`, H.264 `yuv420p`):
+Captured directly from `python3 -m optic_nerve --hud --prune-mode conservative --no-slm` on real fixed-camera outdoor CCTV (`vtest.avi`, `8.13 ms` median active vision / **`123.0 FPS`**, `35.6% → 1.6%` jitter reduction, `-95.5%`, `27` locked tracks, `366` skipped encoder calls over `580` frames):
+
+![Real CCTV Pedestrian Crossing, Lamppost Occlusion & Class Lock](docs/media/real_cctv_crossing.gif)
+*Crossing & occlusion (`f495..f549`, `854×480`, `2.71 MiB`): multi-pedestrian trajectory retention without ID switch (`ENTROPY HOLD`), green `Class Lock`, and live `16×8` `Geo60Bytecode` + `TOP-3 L1 RANKING` updates.*
+
+![Real CCTV Multi-Track Lock Startup Sequence](docs/media/real_cam_secondary.gif)
+*Multi-track startup & lock (`f025..f077`, `854×480`, `2.50 MiB`): initial detection from warmup background (`10.75 ms` median / `93.0 FPS`), concurrent `Class Lock` engagement (`-92.6%` jitter), and lamppost crossing hold.*
+
+Full-resolution H.264 capture (`1280×720`, `13.5 s`, `1.86 MiB`) for frame-by-frame inspection:
 
 https://github.com/tpglexos/optic-nerve/raw/main/docs/media/real_cctv_stress.mp4
 
