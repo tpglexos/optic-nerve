@@ -1,5 +1,10 @@
 # Optic Nerve `v1.1.0` — Pure-CPU Visual Perception & Temporal Tracking (Native `Geo60 128 B` AVX2)
 
+[![ABI: 64B Cache-Aligned](https://img.shields.io/badge/ABI-64B%20Cache--Aligned-58A6FF?style=flat-square&labelColor=0D1117)](https://github.com/tpglexos/optic-nerve)
+[![Compute: CPU-Only / AVX2](https://img.shields.io/badge/Compute-CPU--Only%20%2F%20AVX2-3FB950?style=flat-square&labelColor=0D1117)](#verified-benchmark-v100-vs-v090-single-thread-cpu-640x480-multi-target-stress)
+[![Throughput: 174.2 FPS](https://img.shields.io/badge/Throughput-174.2%20FPS%20%7C%20109.8%20%C2%B5s%20Gate-D29922?style=flat-square&labelColor=0D1117)](#whats-new-in-v110)
+[![License: MIT + Eval Binary](https://img.shields.io/badge/License-MIT%20%2B%20Eval%20Binary-30363D?style=flat-square&labelColor=0D1117)](#license)
+
 **100% CPU, zero-GPU visual perception (`174.2 FPS` headless 1-thread throughput), single-pass `Geo60EvalResult` (`64 B`) + `109.8 µs` structural morphological gate, non-blocking async SLM arbiter (`11 → 2` SLM dispatches on real CCTV), and 128-byte fixed-point geometric classification powered natively by `libgeo60.so` (AVX2 Slot-0 Micro-VM) with a built-in `1280×720` live telemetry `--hud`.**
 
 ## What's New in `v1.1.0`
@@ -7,6 +12,12 @@
 - **Unified `64-byte` evaluation output (`Geo60EvalResult`):** cache-line-aligned single-pass C ABI struct bundling `128 B` classification, structural distance, `orientation_sector`, scale descriptors, and native contour high-frequency metrics.
 - **Morphological pre-gate (`109.8 µs` p50) + hysteresis `TemporalTracker`:** cuts async local SLM dispatches from `11` down to `2` (`-81.8%`) on real outdoor CCTV (`vtest.avi`, `580` frames) while sustaining **`174.2 FPS`** (`5.74 ms` p50) headless on a single CPU thread.
 - **Explicit Open-Core Dual License:** MIT for Python orchestration, HUD renderer, and tests + free evaluation runtime binary (`libgeo60.so`).
+
+<p align="center">
+  <img src="assets/vtest_gate_demo.gif" alt="Optic Nerve v1.1.0 Real CCTV Gate Demo (vtest.avi)" width="760"/>
+</p>
+
+*Real outdoor CCTV gate execution (`vtest.avi`, `580` frames): `#3FB950` `FAST_IDENTIFIED`, `#58A6FF` `MORPH_CONFIRMED`, `#D29922` `SLM_DISPATCH` (`2/580`, `-81.8%`), and `#F85149` `MORPH_REJECTED` (`Gate p50: 109.8 µs`). Inspect keyframe strip: [`assets/vtest_gate_strip.png`](assets/vtest_gate_strip.png).*
 
 ![Optic Nerve v1.0.0 Real-Time Telemetry HUD & Async SLM Preview](docs/media/optic_nerve_hero.gif)
 
@@ -17,6 +28,10 @@
 ---
 
 ## Architecture & Boundary (`PART A — MIT` vs. `PART B — Blackbox`)
+
+<p align="center">
+  <img src="assets/geo60_ecosystem_arch.svg" alt="Geo60 Deterministic CPU Ecosystem Architecture" width="900"/>
+</p>
 
 ```mermaid
 flowchart LR
@@ -165,3 +180,16 @@ python3 -B -W error -m unittest discover -s tests -p 'test_*.py' -v
 Dual licensed under an Open-Core model — see [LICENSE](LICENSE):
 - **Python framework, HUD renderer, tests & docs:** MIT License (`Copyright (c) 2026 Tomás Perez Gorojovsky`).
 - **Precompiled native binaries (`optic_nerve/libgeo60.so`, `optic_nerve/_bin/linux-x86_64/libgeo60.so`, `optic_nerve/_core/*.so`):** Proprietary Evaluation License — free for evaluation, research, and non-commercial use; reverse engineering is prohibited, and commercial deployment / custom domain cartridges are available under license upon request.
+
+---
+
+## Geo60 Ecosystem (`tpglexos`)
+
+| Repository | Role | License |
+| :--- | :--- | :--- |
+| [**`optic-nerve`**](https://github.com/tpglexos/optic-nerve) | Pure-CPU CCTV perception, `64 B` gate & HUD | MIT + Eval Binary |
+| [**`spatial-ray-solver`**](https://github.com/tpglexos/spatial-ray-solver) | Multi-sensor 3D ray fusion (`17.0 cm` RMSE) | MIT |
+| [**`geo60-inline-inspection`**](https://github.com/tpglexos/geo60-inline-inspection) | Laser QA (`478 µs`, `97.12%` F1) & rotary telemetry | MIT + Eval Binary |
+| [**`geo60-Blackbox`**](https://github.com/tpglexos/geo60-Blackbox) | Core `128 B` bytecode runtime binary | Eval Binary |
+| [**`geo60-discrete-benchmark`**](https://github.com/tpglexos/geo60-discrete-benchmark) | Reproducible `50k` / MPEG-7 / Kimia benchmarks | MIT + Eval Binary |
+| [**`lex-mcp-bridge`**](https://github.com/tpglexos/lex-mcp-bridge) | MCP tool bridge for edge perception | MIT |
