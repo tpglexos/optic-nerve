@@ -2,6 +2,12 @@
 
 **100% CPU, zero-GPU visual perception (`174.2 FPS` headless 1-thread throughput), single-pass `Geo60EvalResult` (`64 B`) + `109.8 µs` structural morphological gate, non-blocking async SLM arbiter (`11 → 2` SLM dispatches on real CCTV), and 128-byte fixed-point geometric classification powered natively by `libgeo60.so` (AVX2 Slot-0 Micro-VM) with a built-in `1280×720` live telemetry `--hud`.**
 
+## What's New in `v1.1.0`
+
+- **Unified `64-byte` evaluation output (`Geo60EvalResult`):** cache-line-aligned single-pass C ABI struct bundling `128 B` classification, structural distance, `orientation_sector`, scale descriptors, and native contour high-frequency metrics.
+- **Morphological pre-gate (`109.8 µs` p50) + hysteresis `TemporalTracker`:** cuts async local SLM dispatches from `11` down to `2` (`-81.8%`) on real outdoor CCTV (`vtest.avi`, `580` frames) while sustaining **`174.2 FPS`** (`5.74 ms` p50) headless on a single CPU thread.
+- **Explicit Open-Core Dual License:** MIT for Python orchestration, HUD renderer, and tests + free evaluation runtime binary (`libgeo60.so`).
+
 ![Optic Nerve v1.0.0 Real-Time Telemetry HUD & Async SLM Preview](docs/media/optic_nerve_hero.gif)
 
 > **Live Pipeline Capture (`1`-thread CPU, `libgeo60.so` AVX2, `assets/cctv_bank_128.npz`, `250 ms` simulated slow SLM worker):**  
