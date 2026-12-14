@@ -71,7 +71,7 @@ BANK_PATH = REPO_ROOT / "assets" / "cctv_bank_128.npz"
 
 class TestOpticNerveV09(unittest.TestCase):
     def test_bank_128_integrity_alignment_and_avx2_search(self) -> None:
-        self.assertEqual(__version__, "1.0.0")
+        self.assertEqual(__version__, "1.1.0")
         self.assertTrue(BANK_PATH.is_file(), f"Missing 128B bank: {BANK_PATH}")
         self.assertLess(BANK_PATH.stat().st_size, 16 * 1024, "128B CCTV bank must be < 16 KiB")
 
@@ -879,6 +879,121 @@ class TestOpticNerveV09(unittest.TestCase):
         self.assertNotEqual(id_a_init, id_b_init)
         self.assertEqual(id_a_end, id_a_init, "Track A swapped ID across intersection")
         self.assertEqual(id_b_end, id_b_init, "Track B swapped ID across intersection")
+
+    def test_v11_morph_gate_and_eval_unified(self) -> None:
+        """Gray-zone upright silhouette resolves locally via Geo60EvalResult/morph_gate with 0 SLM calls."""
+        import ctypes
+        from optic_nerve import Geo60EvalResult
+
+        self.assertEqual(ctypes.sizeof(Geo60EvalResult), 64)
+        idx = Geo60_128Index(BANK_PATH)
+
+        # Synthetic upright silhouette (~1:2.5 aspect)
+        ped_mask = np.zeros((256, 256), dtype=np.uint8)
+        cv2.circle(ped_mask, (128, 46), 16, 255, -1)
+        cv2.rectangle(ped_mask, (92, 64), (164, 144), 255, -1)
+        cv2.rectangle(ped_mask, (102, 144), (123, 218), 255, -1)
+        cv2.rectangle(ped_mask, (133, 144), (154, 218), 255, -1)
+
+        # Synthetic wide vehicular rectangle
+        veh_mask = np.zeros((256, 256), dtype=np.uint8)
+        cv2.rectangle(veh_mask, (20, 100), (236, 168), 255, -1)
+        cv2.rectangle(veh_mask, (64, 68), (186, 100), 255, -1)
+
+        self.assertLessEqual(idx.morph_gate_score(ped_mask), 220)
+        self.assertGreaterEqual(idx.morph_gate_score(veh_mask), 300)
+
+        uni_res, uni_code = idx.eval_unified(ped_mask, use_index_bank=True)
+        self.assertEqual(uni_code.shape, (128,))
+        self.assertTrue(np.array_equal(uni_code, idx._engine.encode_128(ped_mask)))
+        self.assertGreater(uni_res.raw_area, 5000)
+        self.assertLess(uni_res.orientation_sector, 16)
+        self.assertLessEqual(uni_res.structural_dist, 230)
+        self.assertGreaterEqual(uni_res.perim_hull_ratio_q8, 256)
+        self.assertGreater(uni_res.turning_excess_q8, 0)
+        self.assertGreaterEqual(uni_res.hf_spike_energy_q8, 0)
+
+        class _MockAsyncCortex:
+            def __init__(self) -> None:
+                self.submit_calls: list[dict] = []
+
+            def submit_async(self, track_id: int, cand: dict, frame_idx: int) -> dict:
+                self.submit_calls.append({"track_id": track_id, "cand": cand, "frame_idx": frame_idx})
+                return {
+                    "scene_objects": [{"candidate_id": track_id, "label": "vehicle", "confidence": 0.70}],
+                    "verdict": "PENDING_SLM",
+                    "reasoning": "mock_async",
+                    "latency_ms": 0.1,
+                    "provider": "mock",
+                    "slm_attempted": False,
+                    "async_pending": True,
+                }
+
+            def poll_completed(self) -> list[dict]:
+                return []
+
+        cortex = _MockAsyncCortex()
+        tracker = TemporalTracker(
+            window_size=7,
+            mature_frames=5,
+            max_missed=6,
+            geo60_engine=idx._engine,
+        )
+
+        for f in range(6):
+            # Case 1: Humanoid with top_1="pedestrian" inside gray zone (d1=690, margin=0.09)
+            det_ped = {
+                "bbox": [0.20 + f * 0.015, 0.30, 0.06, 0.16],
+                "area_ratio": 0.010,
+                "top_3": [
+                    {"class": "pedestrian", "dist_l1": 690},
+                    {"class": "animal", "dist_l1": 758},
+                ],
+                "margin_1_2": 0.09,
+                "confidence": 0.49,
+                "motion_energy": 6.5,
+                "mask_256": ped_mask,
+            }
+            # Case 2: Wide vehicle rectangle inside gray zone (top_1="vehicle")
+            det_veh = {
+                "bbox": [0.65 - f * 0.015, 0.45, 0.18, 0.08],
+                "area_ratio": 0.014,
+                "top_3": [
+                    {"class": "vehicle", "dist_l1": 705},
+                    {"class": "pedestrian", "dist_l1": 775},
+                ],
+                "margin_1_2": 0.09,
+                "confidence": 0.48,
+                "motion_energy": 7.0,
+                "mask_256": veh_mask,
+            }
+            # Case 3: Vehicle mask mistakenly classified top_1="pedestrian" in gray zone -> MORPH_REJECTED
+            det_false_ped = {
+                "bbox": [0.42 + f * 0.005, 0.72, 0.16, 0.07],
+                "area_ratio": 0.011,
+                "top_3": [
+                    {"class": "pedestrian", "dist_l1": 710},
+                    {"class": "vehicle", "dist_l1": 775},
+                ],
+                "margin_1_2": 0.084,
+                "confidence": 0.47,
+                "motion_energy": 6.5,
+                "mask_256": veh_mask,
+            }
+            tracker.update(f, [det_ped, det_veh, det_false_ped], cortex=cortex, vision_ms=1.0)
+
+        tracks_by_y = sorted(tracker.active_tracks.values(), key=lambda t: t.bbox[1])
+        tr_ped, tr_veh, tr_false_ped = tracks_by_y
+
+        self.assertTrue(tr_ped.event_resolved)
+        self.assertEqual(tr_ped.event_verdict, "MORPH_CONFIRMED")
+        self.assertEqual(tr_ped.event_label, "pedestrian")
+        self.assertEqual(tr_veh.event_verdict, "PENDING_SLM")
+        self.assertTrue(tr_false_ped.event_resolved)
+        self.assertEqual(tr_false_ped.event_verdict, "MORPH_REJECTED")
+        self.assertEqual(tr_false_ped.event_label, UNKNOWN_LABEL)
+        self.assertEqual(len(cortex.submit_calls), 1)
+        self.assertEqual(cortex.submit_calls[0]["track_id"], tr_veh.track_id)
 
 
 if __name__ == "__main__":

@@ -431,6 +431,7 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                     for c, motion_energy in refined:
                         s = c.to_summary_dict()
                         s["motion_energy"] = round(motion_energy, 3)
+                        s["mask_256"] = c.mask_256
                         det_masks.append(c.mask_256)
                         det_bytecodes.append(None)
                         det_idx = len(dets)

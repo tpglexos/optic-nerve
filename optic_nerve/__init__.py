@@ -19,6 +19,7 @@ from optic_nerve._geo60_ffi import (
     PRUNED_DISTANCE,
     AlignedBank,
     Geo60,
+    Geo60EvalResult,
     PruneMode,
 )
 from optic_nerve.event_emitter import DEFAULT_CAMERA_ID, SCHEMA_VERSION, EventEmitter
@@ -54,7 +55,7 @@ from optic_nerve.temporal_tracker import (
     project_bbox_to_ray,
 )
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "__version__",
@@ -77,6 +78,7 @@ __all__ = [
     "ENTROPY_SPIKE_EXIT",
     "AlignedBank",
     "Geo60",
+    "Geo60EvalResult",
     "PruneMode",
     "EventEmitter",
     "build_bank",

@@ -1,4 +1,4 @@
-DUAL LICENSE NOTICE — OPTIC NERVE v1.0.0
+DUAL LICENSE NOTICE — OPTIC NERVE v1.1.0
 Copyright (c) 2026 Tomás Perez Gorojovsky
 
 This repository is distributed under a dual license separating the open Python
@@ -38,18 +38,19 @@ SOFTWARE.
 PART B — PRECOMPILED NATIVE BINARIES (PROPRIETARY EVALUATION LICENSE)
 ===============================================================================
 
-Applies exclusively to the bundled binary shared library
-`optic_nerve/_bin/linux-x86_64/libgeo60.so` and compiled native core extensions
-under `optic_nerve/_core/*.so`.
+Applies exclusively to the bundled binary shared libraries
+`optic_nerve/libgeo60.so`, `optic_nerve/_bin/linux-x86_64/libgeo60.so`, and
+compiled native core extensions under `optic_nerve/_core/*.so`.
 
 Copyright (c) 2026 Tomás Perez Gorojovsky — All Rights Reserved.
 
-1. Evaluation Grant: You are granted a non-exclusive, royalty-free right to
-   download, execute, and perform blackbox performance, latency, and accuracy
-   audits on the precompiled native binaries for non-commercial evaluation and
-   benchmark reproduction.
-2. Restrictions: You may NOT reverse engineer, decompile, disassemble, extract
-   internal algorithms or lookup tables from, modify, or commercially
-   redistribute or deploy the precompiled native binaries without prior written
-   commercial authorization from the Copyright Holder.
+1. Evaluation, Research & Non-Commercial Grant: You are granted a non-exclusive,
+   royalty-free right to download, execute, and perform blackbox performance,
+   latency, and accuracy audits on the precompiled native binaries for evaluation,
+   academic research, and non-commercial use.
+2. Restrictions & Commercial Licensing: You may NOT reverse engineer, decompile,
+   disassemble, extract internal algorithms or lookup tables from, modify, or
+   commercially redistribute or deploy the precompiled native binaries without a
+   prior written commercial license. Commercial licensing and custom domain
+   cartridges are available upon request from the Copyright Holder.
 3. No Warranty: The binaries are provided "AS IS" without warranty of any kind.

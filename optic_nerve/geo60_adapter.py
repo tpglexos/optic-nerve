@@ -27,6 +27,7 @@ from optic_nerve._geo60_ffi import (
     PRUNED_DISTANCE,
     AlignedBank,
     Geo60,
+    Geo60EvalResult,
     PruneMode,
     alloc_aligned_bank,
 )
@@ -490,6 +491,35 @@ class Geo60_128Index:
         ]
         bytecodes = [q_buf[i].copy() for i in range(q)]
         return results, bytecodes
+
+    def morph_gate_score(
+        self,
+        mask_256: np.ndarray,
+        *,
+        assume_binary: bool = False,
+    ) -> int:
+        """Score a candidate binary silhouette (`[0..1000]`) via native morphological gate.
+        Falls back safely to `1000` if the native library lacks the symbol or input is empty.
+        """
+        if self._engine is None or mask_256 is None or not hasattr(self._engine, "morph_gate_score"):
+            return 1000
+        try:
+            mask_bin = _to_binary_mask_u8(mask_256, assume_binary=assume_binary)
+            return int(self._engine.morph_gate_score(mask_bin))
+        except Exception:
+            return 1000
+
+    def eval_unified(
+        self,
+        mask_256: np.ndarray,
+        *,
+        use_index_bank: bool = True,
+        assume_binary: bool = False,
+    ) -> Tuple[Geo60EvalResult, np.ndarray]:
+        """Run single-pass unified C ABI evaluation returning `(Geo60EvalResult, bytecode_128)`."""
+        mask_bin = _to_binary_mask_u8(mask_256, assume_binary=assume_binary)
+        bank = self._bank if use_index_bank else None
+        return self._engine.eval_unified(mask_bin, bank=bank)
 
 
 # Convenience alias

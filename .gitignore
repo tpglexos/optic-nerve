@@ -11,3 +11,4 @@ build/
 !docs/media/optic_nerve_v09_preview.gif
 !docs/media/optic_nerve_v09_hud_frame.png
 !optic_nerve/_bin/linux-x86_64/libgeo60.so
+!optic_nerve/libgeo60.so

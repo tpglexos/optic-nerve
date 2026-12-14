@@ -1,6 +1,6 @@
-# Optic Nerve `v1.0.0` — Pure-CPU Visual Perception & Temporal Tracking (Native `Geo60 128 B` AVX2)
+# Optic Nerve `v1.1.0` — Pure-CPU Visual Perception & Temporal Tracking (Native `Geo60 128 B` AVX2)
 
-**100% CPU, zero-GPU visual perception, non-blocking async SLM arbiter, anti-ghost outdoor tracking, and 128-byte fixed-point geometric classification powered natively by `libgeo60.so` (AVX2 Slot-0 Micro-VM) with a built-in `1280×720` live telemetry `--hud`.**
+**100% CPU, zero-GPU visual perception (`174.2 FPS` headless 1-thread throughput), single-pass `Geo60EvalResult` (`64 B`) + `109.8 µs` structural morphological gate, non-blocking async SLM arbiter (`11 → 2` SLM dispatches on real CCTV), and 128-byte fixed-point geometric classification powered natively by `libgeo60.so` (AVX2 Slot-0 Micro-VM) with a built-in `1280×720` live telemetry `--hud`.**
 
 ![Optic Nerve v1.0.0 Real-Time Telemetry HUD & Async SLM Preview](docs/media/optic_nerve_hero.gif)
 
@@ -57,12 +57,12 @@ flowchart LR
 
 Measured head-to-head in isolated `1`-thread CPU processes (`cv2.setNumThreads(1)`, `assets/cctv_bank_128.npz`, `PruneMode.CONSERVATIVE`):
 
-| Benchmark Condition | `v0.9.0` | **`v1.0.0`** | Improvement |
+| Benchmark Condition | `v0.9.0` | `v1.0.0` | **`v1.1.0` (Measured)** |
 |---|---:|---:|---:|
-| **`1,000` Frames Headless (`--no-slm`)** | `11.87 ms` p50 (`84.3 FPS`) | **`7.61 ms` p50 (`131.4 FPS`)** | **`+55.9%` FPS (`-35.9%` p50)** |
-| **`1,000` Frames `--hud` Stage (`1280×720`)** | `9.27 ms` p50 (`20.14 ms` total / `49.7 FPS`) | **`4.55 ms` p50 (`13.47 ms` total / `74.2 FPS`)** | **`2.04×` faster HUD (`+49.5%` FPS)** |
-| **`1,000` Frames w/ Slow `200 ms` SLM** | `227.71 ms` max (`81.7 FPS` p50) | **`15.85 ms` max (`103.4 FPS` p50, `10` SLM async)** | **`14.4×` lower max spike (`0 ms` block)** |
-| **`10,000` Frames Continuous (`500` Tracks)** | `500` retained (`4,641 KiB` heap) | **`256` capped (`2,412 KiB` heap, `0` ID swaps)** | **`-48.0%` Python heap (bounded 24/7)** |
+| **Headless Perception (`1`-Thread CPU, `--no-slm`)** | `11.87 ms` (`84.3 FPS`) | `7.61 ms` (`131.4 FPS`) | **`5.74 ms` p50 (`174.2 FPS`)** |
+| **Native Structural Morphological Gate (`Geo60EvalResult`)** | `—` | `—` | **`109.8 µs` p50** (single-pass C ABI) |
+| **Real CCTV `vtest.avi` (`580` Frames, Async SLM Gate)** | `—` | `11` SLM dispatches | **`2` SLM dispatches (`-81.8%`)**, **`106.8 FPS`** |
+| **Bounding / Memory & Crossing Tie-Break** | `500` tracks (`4,641 KiB`) | `256` capped (`2,412 KiB`) | **`256` capped (`0` ID swaps, `94.5%` jitter cut)** |
 
 > **Outdoor Resilience Demo (`docs/media/outdoor_shadow_stress.mp4`):** [Watch `960×540` H.264 Outdoor Shadow, Wind-Sway & Lighting Stress Clip](docs/media/outdoor_shadow_stress.mp4) (`24 FPS`, `0.89 MiB`) showing cast-shadow trimming, stop-and-go persistence, `-26%` / `+9%` lighting swings, and wind-sway foliage expiry + healing.
 
@@ -156,6 +156,6 @@ python3 -B -W error -m unittest discover -s tests -p 'test_*.py' -v
 
 ## License
 
-Dual licensed — see [LICENSE](LICENSE):
+Dual licensed under an Open-Core model — see [LICENSE](LICENSE):
 - **Python framework, HUD renderer, tests & docs:** MIT License (`Copyright (c) 2026 Tomás Perez Gorojovsky`).
-- **Precompiled native binaries (`optic_nerve/_bin/linux-x86_64/libgeo60.so`, `optic_nerve/_core/*.so`):** Proprietary Evaluation License (free for downloading, execution, and blackbox auditing; reverse engineering and unlicensed commercial redistribution are prohibited).
+- **Precompiled native binaries (`optic_nerve/libgeo60.so`, `optic_nerve/_bin/linux-x86_64/libgeo60.so`, `optic_nerve/_core/*.so`):** Proprietary Evaluation License — free for evaluation, research, and non-commercial use; reverse engineering is prohibited, and commercial deployment / custom domain cartridges are available under license upon request.

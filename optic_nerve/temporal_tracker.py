@@ -36,6 +36,8 @@ from optic_nerve.slm_cortex import (
 ENTROPY_SPIKE_ENTER = 0.70
 ENTROPY_SPIKE_EXIT = 0.45
 DEFAULT_HFOV_DEG = 70.0
+MORPH_GATE_ACCEPT_MAX = 220
+MORPH_GATE_REJECT_MIN = 300
 
 
 def project_bbox_to_ray(
@@ -151,6 +153,8 @@ class TrackState:
     vx: float = 0.0
     vy: float = 0.0
     last_bytecode: Optional[np.ndarray] = None
+    last_mask_256: Optional[np.ndarray] = None
+    last_morph_score: Optional[int] = None
     slm_pending: bool = False
 
     def __post_init__(self) -> None:
@@ -227,6 +231,10 @@ class TrackState:
                     self.vx = 0.65 * inst_vx + 0.35 * self.vx
                     self.vy = 0.65 * inst_vy + 0.35 * self.vy
 
+        m256_raw = obs.get("mask_256")
+        if m256_raw is not None:
+            self.last_mask_256 = m256_raw
+
         bc_raw = obs.get("bytecode_128")
         if bc_raw is not None:
             self.last_bytecode = np.asarray(bc_raw, dtype=np.uint8).ravel()[:128].copy()
@@ -281,7 +289,10 @@ class TrackState:
                     self.held_label = None
 
         if not below_gate and raw_top1 not in (UNKNOWN_LABEL, UNCLASSIFIED_LABEL, ""):
-            obs_hist = {k: v for k, v in obs.items() if k != "bytecode_128"} if "bytecode_128" in obs else obs
+            if "bytecode_128" in obs or "mask_256" in obs:
+                obs_hist = {k: v for k, v in obs.items() if k not in ("bytecode_128", "mask_256")}
+            else:
+                obs_hist = obs
             self.history.append(obs_hist)
             while len(self.history) > self.window_size:
                 self.history.popleft()
@@ -416,6 +427,7 @@ class TemporalTracker:
 
     def _retire_track(self, tid: int) -> TrackState:
         tr = self.active_tracks.pop(tid)
+        tr.last_mask_256 = None
         self._retired_tracks_total += 1
         if tr.age >= self.mature_frames:
             self._retired_matured_total += 1
@@ -700,6 +712,8 @@ class TemporalTracker:
                 tr.last_stable_label = UNCLASSIFIED_LABEL
                 tr.locked_label = None
             just_resolved = self._maybe_resolve_track_event(tr, frame_idx, cortex)
+            if tr.event_verdict == "MORPH_REJECTED":
+                stable_lbl = UNKNOWN_LABEL
             just_entered_spike = (not prev_entropy_hold) and tr.entropy_hold and (not self.tracking_only)
             if emitter is not None and just_entered_spike:
                 cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else tr.last_dist_l1
@@ -733,15 +747,22 @@ class TemporalTracker:
                 else:
                     cur_d1 = int(detections[di]["top_3"][0]["dist_l1"]) if detections[di].get("top_3") else tr.last_dist_l1
                     cur_m = float(detections[di].get("margin_1_2", 0.0))
-                    cur_tier = "LOW_SIGNAL" if (cur_d1 > DIST_LOW_SIGNAL_MIN or stable_lbl == UNKNOWN_LABEL) else tr.event_verdict
+                    emit_cls = tr.event_label if tr.event_verdict in ("MORPH_CONFIRMED", "MORPH_REJECTED") else stable_lbl
+                    if tr.event_verdict == "MORPH_REJECTED":
+                        cur_tier = "MORPH_REJECTED"
+                    elif cur_d1 > DIST_LOW_SIGNAL_MIN or emit_cls == UNKNOWN_LABEL:
+                        cur_tier = "LOW_SIGNAL"
+                    else:
+                        cur_tier = tr.event_verdict
                     conf_override = float(detections[di].get("confidence", tr.last_confidence))
-                if just_resolved or stable_lbl != tr.last_emitted_class or cur_tier != tr.last_emitted_tier:
+                else_emit_cls = UNCLASSIFIED_LABEL if self.tracking_only else emit_cls
+                if just_resolved or else_emit_cls != tr.last_emitted_class or cur_tier != tr.last_emitted_tier:
                     slm_used = (not self.tracking_only) and tr.event_provider.startswith("ollama:")
                     lat = (tr.event_slm_ms + vision_ms) if (just_resolved and slm_used) else vision_ms
                     emitter.emit_track_classified(
                         frame_idx=frame_idx,
                         track_id=tid,
-                        cls=stable_lbl,
+                        cls=else_emit_cls,
                         confidence_tier=cur_tier,
                         dist_l1=cur_d1,
                         geo60_margin=cur_m,
@@ -755,7 +776,7 @@ class TemporalTracker:
                         angular_vel_deg_s=tr.angular_vel_deg_s,
                         entropy_spike=False,
                     )
-                    tr.last_emitted_class = stable_lbl
+                    tr.last_emitted_class = else_emit_cls
                     tr.last_emitted_tier = cur_tier
             frame_outputs.append({
                 "track_id": tid,
@@ -914,7 +935,45 @@ class TemporalTracker:
             tr.event_provider = "reflex_gate"
             tr.event_label = stable_lbl
             tr.event_frame = frame_idx
+            tr.last_mask_256 = None
             return True
+
+        # Native morphological structural gate in gray zone:
+        # med_m >= 0.04 and (620 <= med_d <= 820 or med_m < 0.15)
+        if (
+            not tr.slm_pending
+            and med_m >= MARGIN_AMBIGUOUS_MAX
+            and med_d <= DIST_REJECT_MIN
+            and (med_d >= DIST_STRONG_MAX or med_m < MARGIN_STRONG_MIN)
+            and tr.last_mask_256 is not None
+            and self.geo60_engine is not None
+            and hasattr(self.geo60_engine, "morph_gate_score")
+        ):
+            latest_top3 = tr.history[-1].get("top_3", []) if tr.history else []
+            top1_cls = str(latest_top3[0]["class"]) if latest_top3 else stable_lbl
+            if top1_cls == "pedestrian":
+                d_morph = int(self.geo60_engine.morph_gate_score(tr.last_mask_256))
+                tr.last_morph_score = d_morph
+                if d_morph <= MORPH_GATE_ACCEPT_MAX:
+                    tr.event_resolved = True
+                    tr.event_frame = frame_idx
+                    tr.event_verdict = "MORPH_CONFIRMED"
+                    tr.event_provider = "geo60:morph_gate"
+                    tr.event_label = "pedestrian"
+                    tr.event_reasoning = f"Morphological gate confirmation (d_morph={d_morph} <= {MORPH_GATE_ACCEPT_MAX})"
+                    tr.last_mask_256 = None
+                    return True
+                if d_morph >= MORPH_GATE_REJECT_MIN:
+                    tr.event_resolved = True
+                    tr.event_frame = frame_idx
+                    tr.event_verdict = "MORPH_REJECTED"
+                    tr.event_provider = "geo60:morph_gate"
+                    tr.event_label = UNKNOWN_LABEL
+                    tr.locked_label = None
+                    tr.last_stable_label = UNKNOWN_LABEL
+                    tr.event_reasoning = f"Morphological gate rejection (d_morph={d_morph} >= {MORPH_GATE_REJECT_MIN})"
+                    tr.last_mask_256 = None
+                    return True
 
         if cortex is None:
             tr.event_resolved = True

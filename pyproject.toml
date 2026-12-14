@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "optic-nerve"
-version = "1.0.0"
+version = "1.1.0"
 description = "Pure-CPU integer visual perception and temporal tracking front-end powered by Geo60 128B AVX2."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -21,5 +21,5 @@ optic-nerve = "optic_nerve.__main__:run_cli"
 include = ["optic_nerve*"]
 
 [tool.setuptools.package-data]
-"optic_nerve" = ["_bin/linux-x86_64/*.so"]
+"optic_nerve" = ["*.so", "_bin/linux-x86_64/*.so"]
 "optic_nerve._core" = ["*.so", "*.pyd", "*.pyi"]

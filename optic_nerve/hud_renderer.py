@@ -102,7 +102,7 @@ class TelemetryHUDRenderer:
     def __init__(
         self,
         *,
-        version: str = "1.0.0",
+        version: str = "1.1.0",
         bank_ram_kib: float = 8.12,
         bank_name: str = "cctv_bank_128",
         has_avx2: bool = True,
