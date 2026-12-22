@@ -27,6 +27,31 @@ class PruneMode(IntEnum):
     AGGRESSIVE = 3
 
 
+GEO60_BANK_NAME_TO_ID = {
+    "optic": 0,
+    "ray": 1,
+    "aoi": 2,
+}
+GEO60_BANK_ID_TO_NAME = {
+    0: "optic",
+    1: "ray",
+    2: "aoi",
+}
+
+
+def _normalize_bank_id(bank: str | int) -> int:
+    if isinstance(bank, bool):
+        raise ValueError(f"Invalid bank selector: {bank!r}")
+    if isinstance(bank, int):
+        if bank in GEO60_BANK_ID_TO_NAME:
+            return bank
+        raise ValueError(f"Unknown bank id {bank!r}; expected 0 ('optic'), 1 ('ray'), or 2 ('aoi')")
+    key = str(bank).strip().lower()
+    if key in GEO60_BANK_NAME_TO_ID:
+        return GEO60_BANK_NAME_TO_ID[key]
+    raise ValueError(f"Unknown bank name {bank!r}; expected 'optic', 'ray', or 'aoi'")
+
+
 def _resolve_default_lib_path() -> Path:
     env_lib = os.environ.get("GEO60_LIB_PATH", "").strip()
     if env_lib:
@@ -202,11 +227,66 @@ class Geo60:
                 u8p,
             ]
             self._eval_unified_fn.restype = ctypes.c_int32
+        self._set_active_bank_fn = getattr(self._lib, "geo60_set_active_bank", None)
+        if self._set_active_bank_fn is not None:
+            self._set_active_bank_fn.argtypes = [ctypes.c_uint32]
+            self._set_active_bank_fn.restype = ctypes.c_int32
+        self._get_active_bank_fn = getattr(self._lib, "geo60_get_active_bank", None)
+        if self._get_active_bank_fn is not None:
+            self._get_active_bank_fn.argtypes = []
+            self._get_active_bank_fn.restype = ctypes.c_uint32
+        self._available_banks_mask_fn = getattr(self._lib, "geo60_available_banks_mask", None)
+        if self._available_banks_mask_fn is not None:
+            self._available_banks_mask_fn.argtypes = []
+            self._available_banks_mask_fn.restype = ctypes.c_uint32
+        u64p = ctypes.POINTER(ctypes.c_uint64)
+        self._extract_fca_intent_fn = getattr(self._lib, "geo60_extract_fca_intent_u64", None)
+        if self._extract_fca_intent_fn is not None:
+            self._extract_fca_intent_fn.argtypes = [u8p, ctypes.c_size_t, ctypes.c_size_t]
+            self._extract_fca_intent_fn.restype = ctypes.c_uint64
+        self._eval_stats_get_fn = getattr(self._lib, "geo60_eval_unified_stats_get", None)
+        if self._eval_stats_get_fn is not None:
+            self._eval_stats_get_fn.argtypes = [u64p, u64p]
+            self._eval_stats_get_fn.restype = None
+        self._eval_stats_reset_fn = getattr(self._lib, "geo60_eval_unified_stats_reset", None)
+        if self._eval_stats_reset_fn is not None:
+            self._eval_stats_reset_fn.argtypes = []
+            self._eval_stats_reset_fn.restype = None
         self._enc_raw, self._enc_view = alloc_aligned_bank(1)
 
     @property
     def has_avx2(self) -> bool:
         return bool(self._lib.geo60_has_avx2())
+
+    def available_banks(self) -> list[str]:
+        """Return the list of embedded domain cartridges compiled into `libgeo60.so`."""
+        if self._available_banks_mask_fn is None:
+            return ["optic"]
+        mask = int(self._available_banks_mask_fn())
+        return [
+            name for bid, name in sorted(GEO60_BANK_ID_TO_NAME.items()) if (mask & (1 << bid)) != 0
+        ]
+
+    def get_active_bank(self) -> str:
+        """Return the currently active embedded domain cartridge name ('optic'|'ray'|'aoi')."""
+        if self._get_active_bank_fn is None:
+            return "optic"
+        bid = int(self._get_active_bank_fn())
+        return GEO60_BANK_ID_TO_NAME.get(bid, "optic")
+
+    def set_active_bank(self, bank: str | int) -> str:
+        """Switch active embedded domain cartridge ('optic'/0, 'ray'/1, 'aoi'/2)."""
+        bid = _normalize_bank_id(bank)
+        name = GEO60_BANK_ID_TO_NAME[bid]
+        if self._set_active_bank_fn is None:
+            if bid == 0:
+                return "optic"
+            raise ValueError(f"Domain bank {name!r} not available in single-bank libgeo60.so")
+        rc = int(self._set_active_bank_fn(ctypes.c_uint32(bid)))
+        if rc != 0:
+            avail = self.available_banks()
+            raise ValueError(f"Domain bank {name!r} (id={bid}) is not available; compiled banks={avail}")
+        return name
 
     def morph_gate_score(self, mask: np.ndarray) -> int:
         """Compute structural morphological gate distance in [0..1000] (lower = closer).
@@ -221,13 +301,49 @@ class Geo60:
         u8p = ctypes.POINTER(ctypes.c_uint8)
         return int(self._morph_gate_fn(arr.ctypes.data_as(u8p), ctypes.c_int32(w), ctypes.c_int32(h)))
 
+    def extract_fca_intent_u64(self, mask: np.ndarray) -> int:
+        """Extract 64-bit FCA + Bravais morphological intent bitmask from a 2D binary `uint8` mask.
+        Returns `0` if the native symbol is unavailable or mask is empty/invalid.
+        """
+        if self._extract_fca_intent_fn is None or mask is None:
+            return 0
+        arr = np.ascontiguousarray(mask, dtype=np.uint8)
+        if arr.ndim != 2 or arr.shape[0] <= 0 or arr.shape[1] <= 0:
+            return 0
+        h, w = arr.shape
+        u8p = ctypes.POINTER(ctypes.c_uint8)
+        return int(self._extract_fca_intent_fn(arr.ctypes.data_as(u8p), ctypes.c_size_t(w), ctypes.c_size_t(h)))
+
+    def eval_unified_stats_get(self) -> Tuple[int, int]:
+        """Read internal `geo60_eval_unified` counters `(total_calls, escalated_to_192b)`.
+        Returns `(0, 0)` if the native symbol is unavailable.
+        """
+        if self._eval_stats_get_fn is None:
+            return (0, 0)
+        tot = ctypes.c_uint64(0)
+        esc = ctypes.c_uint64(0)
+        self._eval_stats_get_fn(ctypes.byref(tot), ctypes.byref(esc))
+        return (int(tot.value), int(esc.value))
+
+    def eval_unified_stats_reset(self) -> None:
+        """Reset internal `geo60_eval_unified` diagnostic counters."""
+        if self._eval_stats_reset_fn is not None:
+            self._eval_stats_reset_fn()
+
     def eval_unified(
         self,
         mask: np.ndarray,
-        bank: Optional[np.ndarray | AlignedBank] = None,
+        bank: Optional[str | int | np.ndarray | AlignedBank] = None,
         out_code: Optional[np.ndarray] = None,
     ) -> Tuple[Geo60EvalResult, np.ndarray]:
-        """Execute single-pass unified geometry, bytecode 128B, and structural evaluation."""
+        """Execute single-pass unified geometry, bytecode 128B, and structural evaluation.
+
+        `bank` may be:
+          - `None`: evaluate against the currently active embedded `.g60b` cartridge.
+          - `str | int` (`'optic'`/`0`, `'ray'`/`1`, `'aoi'`/`2`): temporarily switch to that
+            embedded domain cartridge for this call and restore the previous bank afterward.
+          - `np.ndarray | AlignedBank`: evaluate against an external 128 B descriptor bank.
+        """
         arr = np.ascontiguousarray(mask, dtype=np.uint8)
         if arr.ndim != 2 or arr.shape[0] <= 0 or arr.shape[1] <= 0:
             raise ValueError(f"Expected positive 2D mask, got shape {arr.shape}")
@@ -249,27 +365,39 @@ class Geo60:
             res.structural_dist = self.morph_gate_score(arr)
             return res, code
 
-        if bank is not None:
-            b_in = bank.data if isinstance(bank, AlignedBank) else bank
-            _rb, b_arr = _ensure_aligned_128(b_in, 2)
-            bank_ptr = b_arr.ctypes.data_as(u8p)
-            bank_len = int(b_arr.shape[0])
-        else:
-            bank_ptr = u8p()
-            bank_len = 0
+        prev_bank: Optional[str] = None
+        ext_bank: Optional[np.ndarray | AlignedBank] = None
+        if isinstance(bank, (str, int)):
+            prev_bank = self.get_active_bank()
+            self.set_active_bank(bank)
+        elif bank is not None:
+            ext_bank = bank
 
-        rc = self._eval_unified_fn(
-            arr.ctypes.data_as(u8p),
-            ctypes.c_int32(w),
-            ctypes.c_int32(h),
-            bank_ptr,
-            ctypes.c_size_t(bank_len),
-            ctypes.byref(res),
-            code_view.ctypes.data_as(u8p),
-        )
-        if rc != 0:
-            raise RuntimeError(f"geo60_eval_unified failed with error code {rc}")
-        return res, (code_view.copy() if ret_copy else code_view)
+        try:
+            if ext_bank is not None:
+                b_in = ext_bank.data if isinstance(ext_bank, AlignedBank) else ext_bank
+                _rb, b_arr = _ensure_aligned_128(b_in, 2)
+                bank_ptr = b_arr.ctypes.data_as(u8p)
+                bank_len = int(b_arr.shape[0])
+            else:
+                bank_ptr = u8p()
+                bank_len = 0
+
+            rc = self._eval_unified_fn(
+                arr.ctypes.data_as(u8p),
+                ctypes.c_int32(w),
+                ctypes.c_int32(h),
+                bank_ptr,
+                ctypes.c_size_t(bank_len),
+                ctypes.byref(res),
+                code_view.ctypes.data_as(u8p),
+            )
+            if rc != 0:
+                raise RuntimeError(f"geo60_eval_unified failed with error code {rc}")
+            return res, (code_view.copy() if ret_copy else code_view)
+        finally:
+            if prev_bank is not None:
+                self.set_active_bank(prev_bank)
 
     def encode_128(self, mask: np.ndarray, out: Optional[np.ndarray] = None) -> np.ndarray:
         """Encode a 2D binary `uint8` mask (foreground where `> 0`) into a 128-byte descriptor."""

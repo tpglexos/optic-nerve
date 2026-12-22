@@ -1,13 +1,19 @@
-# Optic Nerve `v1.1.0` — Pure-CPU Visual Perception & Temporal Tracking (Native `Geo60 128 B` AVX2)
+# Optic Nerve `v1.4.0` — Pure-CPU Visual Perception & Pure-Integer `Q8` Geometry (`Geo60` + `OPTIC_3D`)
 
+[![Version: v1.4.0](https://img.shields.io/badge/Version-v1.4.0-58A6FF?style=flat-square&labelColor=0D1117)](RELEASE_NOTES_v1.4.0.md)
+[![Q8 Pure Integer](https://img.shields.io/badge/Core-Q8%20Pure%20Integer-3FB950?style=flat-square&labelColor=0D1117)](#pure-integer-q8-spatial-geometry-layer-benchmarks_q8core_q8)
+[![AST: 0 floats / 0 /](https://img.shields.io/badge/AST-0%20floats%20%2F%200%20%2F-3FB950?style=flat-square&labelColor=0D1117)](benchmarks_q8/REPRODUCE.md)
+[![Tests: 91/91](https://img.shields.io/badge/Tests-91%2F91%20OK-3FB950?style=flat-square&labelColor=0D1117)](#verification--unit-tests)
 [![ABI: 64B Cache-Aligned](https://img.shields.io/badge/ABI-64B%20Cache--Aligned-58A6FF?style=flat-square&labelColor=0D1117)](https://github.com/tpglexos/optic-nerve)
 [![Compute: CPU-Only / AVX2](https://img.shields.io/badge/Compute-CPU--Only%20%2F%20AVX2-3FB950?style=flat-square&labelColor=0D1117)](#verified-benchmark-v100-vs-v090-single-thread-cpu-640x480-multi-target-stress)
 [![Throughput: 174.2 FPS](https://img.shields.io/badge/Throughput-174.2%20FPS%20%7C%20109.8%20%C2%B5s%20Gate-D29922?style=flat-square&labelColor=0D1117)](#whats-new-in-v110)
 [![License: MIT + Eval Binary](https://img.shields.io/badge/License-MIT%20%2B%20Eval%20Binary-30363D?style=flat-square&labelColor=0D1117)](#license)
 
-**100% CPU, zero-GPU visual perception (`174.2 FPS` headless 1-thread throughput), single-pass `Geo60EvalResult` (`64 B`) + `109.8 µs` structural morphological gate, non-blocking async SLM arbiter (`11 → 2` SLM dispatches on real CCTV), and 128-byte fixed-point geometric classification powered natively by `libgeo60.so` (AVX2 Slot-0 Micro-VM) with a built-in `1280×720` live telemetry `--hud`.**
+**100% CPU, zero-GPU visual perception (`174.2 FPS` headless 1-thread throughput), single-pass `Geo60EvalResult` (`64 B`) + `109.8 µs` structural morphological gate, non-blocking async SLM arbiter (`11 → 2` SLM dispatches on real CCTV), `128 B` / `192 B` fixed-point classification powered natively by `libgeo60.so`, and AST-audited pure-integer `Q8` monocular calibration & multi-camera ground metrology in [`benchmarks_q8/`](benchmarks_q8/).**
 
-## What's New in `v1.1.0`
+> **Release Notes:** See [`RELEASE_NOTES_v1.4.0.md`](RELEASE_NOTES_v1.4.0.md) (`Q8` geometry & benchmarks) and [`RELEASE_NOTES_v1.3.0.md`](RELEASE_NOTES_v1.3.0.md) (`7`-tuple spatiotemporal novelty & `Stage 1.5b` ONNX CPU classifier).
+
+## What's New in `v1.1.0` – `v1.4.0`
 
 - **Unified `64-byte` evaluation output (`Geo60EvalResult`):** cache-line-aligned single-pass C ABI struct bundling `128 B` classification, structural distance, `orientation_sector`, scale descriptors, and native contour high-frequency metrics.
 - **Morphological pre-gate (`109.8 µs` p50) + hysteresis `TemporalTracker`:** cuts async local SLM dispatches from `11` down to `2` (`-81.8%`) on real outdoor CCTV (`vtest.avi`, `580` frames) while sustaining **`174.2 FPS`** (`5.74 ms` p50) headless on a single CPU thread.
@@ -167,10 +173,65 @@ python3 -m optic_nerve.build_bank \
 
 ---
 
+## Pure-Integer `Q8` Spatial Geometry Layer (`benchmarks_q8/core_q8/`)
+
+Optic Nerve `v1.4.0` separates **floating-point visual front-ends** from **AST-audited pure-integer `Q8/Q16` geometric cores** (`scale = 256`, `0` floats, `0` `/` divisions, `0` `sqrt` calls, `0` external imports):
+
+1. **Python Front-End (Floating-Point / OpenCV):** LSD line-segment extraction, `k1` radial warp, RANSAC hypothesis sampling, and optional `YOLOX-S` (`640×640` CPU) bounding-box detection (`~1.5–2.4 s/frame`).
+2. **Pure-Integer `Q8` Cores (`Part A: MIT`, [`benchmarks_q8/core_q8/`](benchmarks_q8/core_q8/)):**
+   - [`manhattan_3vp_core_q8_v1_2.py`](benchmarks_q8/core_q8/manhattan_3vp_core_q8_v1_2.py): Blind 3-VP Manhattan calibration (`f/h`, horizon `l_inf`, vertical axis `r_vert`, `k1` coupling guard, `k1_at_f` bound `max_k1_at_f_q8 = 90`, `no_warped_2vp_fake`, and `low_axis_support`). Audited integer `//` limited to 7 bounded helpers.
+   - [`ground_ratios_q8.py`](benchmarks_q8/core_q8/ground_ratios_q8.py): Single-view Criminisi cross-ratio height (`h_p / Z_c` in dimensionless `Q8`, safe at `vz = 0`) and `mat3_q16` ground projection (`5.4–12.9 µs/obs`, `//` limited strictly to `_div_round_i64`).
+   - [`track_filter_q8.py`](benchmarks_q8/core_q8/track_filter_q8.py): Downstream `side_border_crop` and `occlusion_jump` filtering without poisoning track history (`3.1–6.3 µs/obs`, **`0` `//` floor divisions**).
+
+### Hero `Q8` Visual Demos (100% Synthetic, Zero Black Borders)
+
+<p align="center">
+  <img src="benchmarks_q8/media/demo_q8_sweep.gif" alt="Q8 Pure-Integer Radial Distortion Sweep Demo" width="640"/>
+</p>
+
+*Live `v1.2+Q8` blind solver sweeping radial barrel distortion (`k1: 0.00 → -0.18 → 0.00`, overscanned `1.6×` 3D Manhattan scene): green = GT horizon, cyan = predicted horizon (`0.23°–0.62°` error, `0` floats / `0` `/` in `core_q8`).*
+
+![Synthetic 3D Manhattan Multiresolution Gate](benchmarks_q8/media/demo_synthetic_multires_grid.png)
+
+### Public Benchmark Summary & Caveats ([`benchmarks_q8/BENCHMARKS.md`](benchmarks_q8/BENCHMARKS.md))
+- **Track A (`YorkUrbanDB test-51`, uncalibrated `v1.1+Q8`):** `50/51` (`98.0%`) accepted; strict vertical error **`0.83°` p50 / `2.13°` p90** (`1.45°` mean); geodesic `SO(3)` **`1.47°` p50 / `4.59°` p90 / `2.48°` mean** (`5.96°` mean if rejected `P1020854` is penalized at `180°`). Contextual contrast only against Denis, Elder & Estrada (ECCV 2008, calibrated baseline).
+- **Track A2 (`Group C` multi-camera, `n=36`):** `33/36` (`91.7%`) coverage; `C1_standard` focal error **`10.44%` p50**, `C3_tele_or_indoor` **`10.76%` p50 / `15.81%` p90**, `C2_wide_barrel` **`33.17%` p50 / `176.10%` p90** (1-VP frontal ill-conditioning). Clamped `k1_at_f min` from `-2.9927` to `-0.1857`. Rejects `20/20` (`100.0%`) of `Group B` (regression) and `31/46` (`67.4%` raw) of `Group B2` (conservative bound due to Wikimedia label noise; `8/8` on vegetation and diagonal paths).
+- **Track B (`EPFL CVLab POM`, `360×288 @ 25 fps`):** Falsifiable horizon sweep on `passageway1_c0` places `v1.2+Q8` blind (`y = 44.2 px`) within `0.8 px` of the physical minimum (`y = 45 px`), cutting errors `73 → 0`, `CV p50` `9.96% → 2.85%`, and `|r|` `0.972 → 0.170` vs `calibration-passageway.txt` (`y = 80.9 px`). On `terrace1_c0`, `0.57` cells / `14.4 cm` p50 (vs `~10 cm` quantization floor for `25 cm` GT cells).
+- **Track B2 (`EPFL terrace1` `c0+c1+c2` + `track_filter_q8`):** Mode A (`calib_gt`) fusion lifts Recall **`55.6% → 84.1%`** and F1 **`70.0% → 87.2%`** (`+62` rescues, `15.6 cm` p50, `0.381 ms/frame`; unfiltered `c0` baseline is `80.9%` F1). Mode B (`blind_v1_2` `c0+c1` OOS) lifts F1 **`74.3% → 85.0%`** (`61.9 cm` p50 under `Sim(2)` without common `k1`/homography).
+
+| Track A Progression (`test-51`) | Track A2 Multi-Camera & Negatives |
+| :---: | :---: |
+| ![Track A Progression](benchmarks_q8/media/bar_track_a_progression.png) | ![Track A2 Multi-Camera](benchmarks_q8/media/bar_track_a2_multicam.png) |
+
+| Track B Horizon Sweep (`passageway1`) | Track B2 Fusion vs. GT (`terrace1`) |
+| :---: | :---: |
+| ![Track B Horizon Sweep](benchmarks_q8/media/scatter_track_b_horizon_sweep.png) | ![Track B2 Fusion vs GT](benchmarks_q8/media/scatter_track_b2_fused_vs_gt.png) |
+
+![Track B2 Filter Ablation](benchmarks_q8/media/bar_track_b2_ablation.png)
+
+### Internal 4-Camera Fixed-Mount Validation (Footage Withheld for Privacy)
+Dimensionless cross-ratio validation across `4` private fixed cameras (zero images or site configs published): `CR_3 / CR_2 = 1.357` (`v1.2+Q8` blind) / `1.441` (`ref`) vs `1.406` scaled geometry and `2.092` naive uniform baseline (`CR_4 / CR_2 = 1.325 / 1.345`, `n = 2` upright frames; positive `r(y2, h)` residual noted as an open pitch/focal check).
+
+![Anonymous 4-Camera Q8 Ratios](benchmarks_q8/media/chart_internal_4cam_ratios.png)
+
+### Public `CC0` / Public Domain Demo Strip ([`DEMOS_LICENSE.md`](benchmarks_q8/media/demos_cc0_pd/DEMOS_LICENSE.md))
+No restricted datasets (`YorkUrbanDB`, `EPFL CVLab POM`) are redistributed; all `6` thumbnails below are verified `CC0` or `Public domain` from Wikimedia Commons (note: `gb2_night_motion_blur_03.jpg` illustrates label noise in `Group B2` where real background street grids trigger Manhattan lines):
+
+| `gc_c1_standard_01` (`CC0`) | `gc_c1_standard_12` (`CC0`) | `gc_c2_wide_barrel_10` (`PD`) | `gc_c3_tele_or_indoor_03` (`PD`) | `gb_01_vegetation` (`CC0`) | `gb2_night_blur_03` (`CC0`*) |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| ![c1_01](benchmarks_q8/media/demos_cc0_pd/gc_c1_standard_01.jpg) | ![c1_12](benchmarks_q8/media/demos_cc0_pd/gc_c1_standard_12.jpg) | ![c2_10](benchmarks_q8/media/demos_cc0_pd/gc_c2_wide_barrel_10.jpg) | ![c3_03](benchmarks_q8/media/demos_cc0_pd/gc_c3_tele_or_indoor_03.jpg) | ![gb_01](benchmarks_q8/media/demos_cc0_pd/gb_01_vegetation_foliage.jpg) | ![gb2_03](benchmarks_q8/media/demos_cc0_pd/gb2_night_motion_blur_03.jpg) |
+
+---
+
 ## Verification & Unit Tests
 
 ```bash
+# Main perception suite (66 tests)
 python3 -B -W error -m unittest discover -s tests -p 'test_*.py' -v
+
+# Pure-integer Q8 AST audits & contract law suites (25 tests) — see benchmarks_q8/REPRODUCE.md
+python3 -B -W error -m unittest discover -s benchmarks_q8/tests -p 'test_*.py' -v
+(cd benchmarks_q8/core_q8 && sha256sum -c CORE_Q8_SHA256.txt)
 ```
 
 ---
@@ -178,8 +239,8 @@ python3 -B -W error -m unittest discover -s tests -p 'test_*.py' -v
 ## License
 
 Dual licensed under an Open-Core model — see [LICENSE](LICENSE):
-- **Python framework, HUD renderer, tests & docs:** MIT License (`Copyright (c) 2026 Tomás Perez Gorojovsky`).
-- **Precompiled native binaries (`optic_nerve/libgeo60.so`, `optic_nerve/_bin/linux-x86_64/libgeo60.so`, `optic_nerve/_core/*.so`):** Proprietary Evaluation License — free for evaluation, research, and non-commercial use; reverse engineering is prohibited, and commercial deployment / custom domain cartridges are available under license upon request.
+- **Part A — Python framework, `Q8` pure-integer kernels (`benchmarks_q8/core_q8/`), HUD renderer, tests, docs & derived media:** MIT License (`Copyright (c) 2026 Tomás Perez Gorojovsky`).
+- **Part B — Precompiled native binaries (`optic_nerve/libgeo60.so`, `optic_nerve/_bin/linux-x86_64/libgeo60.so`, `optic_nerve/_core/*.so`):** Proprietary Evaluation License — free for evaluation, research, and non-commercial use; reverse engineering is prohibited, and commercial deployment / custom domain cartridges are available under license upon request.
 
 ---
 

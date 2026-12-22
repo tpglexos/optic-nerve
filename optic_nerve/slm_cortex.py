@@ -20,11 +20,111 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 VALID_SLM_VERDICTS = {"IDENTIFIED", "AMBIGUOUS", "LOW_SIGNAL"}
+VALID_STAGE2_VERDICTS = {"IDENTIFIED", "REJECT_NOISE", "UNCERTAIN"}
 
 DIST_STRONG_MAX = 620
 DIST_REJECT_MIN = 820
 MARGIN_STRONG_MIN = 0.15
 MARGIN_AMBIGUOUS_MAX = 0.04
+
+
+def evaluate_stage15_deterministic(cand: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Zero-cost deterministic Stage 1.5 arbiter over geometric + temporal track evidence.
+    Separates persistent upright/coherent targets from ephemeral nocturnal noise in <10 us.
+    """
+    hits = int(cand.get("hits", 1))
+    age = max(1, int(cand.get("age_frames", hits)))
+    stability = float(cand.get("track_stability", float(hits) / float(age)))
+    d1 = int(cand.get("d_top1", cand["top_3"][0]["dist_l1"] if cand.get("top_3") else 9999))
+    margin = float(cand.get("margin_1_2", 0.0))
+    sdist = int(cand.get("structural_dist", 300))
+    hw = float(cand.get("hw_ratio", 1.0))
+    fill = float(cand.get("fill_ratio", 0.5))
+
+    if hits <= 2 or fill < 0.20 or hw < 0.60 or d1 >= 780:
+        res = {"verdict": "REJECT_NOISE", "confidence": 0.85, "reason_code": "EPHEMERAL_OR_NOISE"}
+    elif hits >= 5 and stability >= 0.45 and sdist <= 240 and hw >= 0.85 and d1 < 720 and margin >= 0.06:
+        res = {"verdict": "IDENTIFIED", "confidence": 0.80, "reason_code": "PERSISTENT_COHERENT"}
+    else:
+        res = {"verdict": "UNCERTAIN", "confidence": 0.50, "reason_code": "BORDERLINE_EVIDENCE"}
+
+    ir_raw = cand.get("ir_features")
+    if ir_raw is not None:
+        from optic_nerve.stage15_ir import IrBitmapFeatures, classify_stage15_semantic
+
+        feats = (
+            ir_raw
+            if isinstance(ir_raw, IrBitmapFeatures)
+            else IrBitmapFeatures(
+                polarity_balance=float(ir_raw.get("polarity_balance", 0.0)),
+                scharr_coherence=float(ir_raw.get("scharr_coherence", 0.0)),
+                bilateral_symmetry=float(ir_raw.get("bilateral_symmetry", 0.0)),
+                laplacian_var=float(ir_raw.get("laplacian_var", 0.0)),
+                periodic_autocorr=float(ir_raw.get("periodic_autocorr", 0.0)),
+            )
+        )
+        sem = classify_stage15_semantic(cand, feats, hits=hits, hw_ratio=hw, fill_ratio=fill)
+        res["semantic_category"] = sem.semantic_category
+    return res
+
+
+def build_stage2_prompt(cand: Dict[str, Any]) -> str:
+    """
+    Structured Stage-2 prompt exposing real geometric + temporal evidence and flagging
+    single-candidate inputs explicitly so small local SLMs cannot rubber-stamp noise.
+    """
+    top3 = cand.get("top_3", [])
+    d1 = int(cand.get("d_top1", top3[0]["dist_l1"] if top3 else 9999))
+    margin = float(cand.get("margin_1_2", 0.0))
+    sdist = int(cand.get("structural_dist", 0))
+    hw = float(cand.get("hw_ratio", 0.0))
+    fill = float(cand.get("fill_ratio", 0.0))
+    area_px = int(cand.get("area_px", 0))
+    hits = int(cand.get("hits", 1))
+    age = max(1, int(cand.get("age_frames", hits)))
+    stability = round(float(cand.get("track_stability", float(hits) / float(age))), 3)
+    active_rois = int(cand.get("active_rois_in_frame", 1))
+    single_only = len(top3) <= 1
+    top3_str = ", ".join(f"{it['class']}:{it['dist_l1']}" for it in top3[:3]) if top3 else "none"
+
+    return (
+        "Nocturnal CCTV gray-zone verifier. Classify track telemetry strictly into JSON.\n"
+        "Rules:\n"
+        "- REJECT_NOISE if hits<=2 (ephemeral flicker), OR structural_dist>260, OR hw_ratio<0.65, OR fill_ratio<0.22, OR d_top1>=760.\n"
+        "- IDENTIFIED ONLY if hits>=5 AND track_stability>=0.45 AND structural_dist<=240 AND d_top1<720 AND hw_ratio>=0.85.\n"
+        "- UNCERTAIN for all other borderline cases.\n"
+        f"Telemetry: d_top1={d1}, margin_1_2={margin:.3f}, structural_dist={sdist}, hw_ratio={hw:.2f}, "
+        f"fill_ratio={fill:.2f}, area_px={area_px}, hits={hits}, age_frames={age}, "
+        f"track_stability={stability}, active_rois_in_frame={active_rois}, "
+        f"single_candidate_only={str(single_only).lower()}, top_3=[{top3_str}].\n"
+        'Return ONLY compact JSON: {"verdict":"IDENTIFIED"|"REJECT_NOISE"|"UNCERTAIN","confidence":0.0,"reason_code":"SHORT_TAG"}'
+    )
+
+
+def parse_stage2_response(raw_text: str) -> Tuple[Dict[str, Any], bool]:
+    """
+    Parse compact Stage-2 JSON safely. Returns `(parsed_dict, valid_json_flag)`.
+    Always falls back cleanly to `UNCERTAIN` on truncated or malformed output.
+    """
+    txt = (raw_text or "").strip()
+    if txt.startswith("```"):
+        txt = txt.strip("`").strip()
+        if txt.lower().startswith("json"):
+            txt = txt[4:].strip()
+    try:
+        obj = json.loads(txt)
+        if not isinstance(obj, dict):
+            raise ValueError("not a JSON object")
+        verdict = str(obj.get("verdict", "UNCERTAIN")).strip().upper()
+        if verdict not in VALID_STAGE2_VERDICTS:
+            verdict = "UNCERTAIN"
+        conf = float(obj.get("confidence", 0.5))
+        conf = round(max(0.0, min(1.0, conf)), 3)
+        reason_code = str(obj.get("reason_code", "OK")).strip()[:32] or "OK"
+        return {"verdict": verdict, "confidence": conf, "reason_code": reason_code}, True
+    except Exception:
+        return {"verdict": "UNCERTAIN", "confidence": 0.0, "reason_code": "PARSE_FALLBACK"}, False
 
 
 def _is_edge_osd_strip(cand: Dict[str, Any]) -> bool:
@@ -273,6 +373,62 @@ class OllamaSLMCortex:
                 "provider": "fallback_deterministic",
                 "slm_attempted": True,
                 "async_pending": False,
+            }
+
+    def evaluate_stage2(
+        self,
+        cand: Dict[str, Any],
+        *,
+        roi_crop_b64: Optional[str] = None,
+        num_predict: int = 80,
+        keep_alive: str = "5m",
+        model: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Redesigned Stage-2 structured JSON evaluation with geometric/temporal telemetry,
+        bounded `num_predict`, `temperature=0.0`, `keep_alive`, and optional base64 VLM image.
+        """
+        t0 = time.perf_counter()
+        use_model = model or self.model
+        prompt = build_stage2_prompt(cand)
+        payload: Dict[str, Any] = {
+            "model": use_model,
+            "prompt": prompt,
+            "format": "json",
+            "stream": False,
+            "keep_alive": keep_alive,
+            "options": {"temperature": 0.0, "num_predict": int(num_predict)},
+        }
+        if roi_crop_b64:
+            payload["images"] = [roi_crop_b64]
+        try:
+            req = urllib.request.Request(
+                f"{self.base_url}/api/generate",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            parsed, valid_json = parse_stage2_response(str(raw.get("response", "")))
+            return {
+                "verdict": parsed["verdict"],
+                "confidence": parsed["confidence"],
+                "reason_code": parsed["reason_code"],
+                "valid_json": valid_json,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "provider": f"ollama:{use_model}",
+                "used_vision": bool(roi_crop_b64),
+            }
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+            return {
+                "verdict": "UNCERTAIN",
+                "confidence": 0.0,
+                "reason_code": f"ERR_{type(exc).__name__}",
+                "valid_json": False,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "provider": "fallback_stage2",
+                "used_vision": bool(roi_crop_b64),
             }
 
     def submit_async(

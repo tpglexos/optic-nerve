@@ -71,7 +71,7 @@ BANK_PATH = REPO_ROOT / "assets" / "cctv_bank_128.npz"
 
 class TestOpticNerveV09(unittest.TestCase):
     def test_bank_128_integrity_alignment_and_avx2_search(self) -> None:
-        self.assertEqual(__version__, "1.1.0")
+        self.assertEqual(__version__, "1.4.0")
         self.assertTrue(BANK_PATH.is_file(), f"Missing 128B bank: {BANK_PATH}")
         self.assertLess(BANK_PATH.stat().st_size, 16 * 1024, "128B CCTV bank must be < 16 KiB")
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "optic-nerve"
-version = "1.1.0"
+version = "1.4.0"
 description = "Pure-CPU integer visual perception and temporal tracking front-end powered by Geo60 128B AVX2."
 readme = "README.md"
 license = { file = "LICENSE" }

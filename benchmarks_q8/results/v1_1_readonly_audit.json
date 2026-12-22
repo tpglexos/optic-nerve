@@ -1,0 +1,1871 @@
+{
+  "schema": "optic-3d-track-a-v1.1-readonly-audit/1.0",
+  "task1_3axis_so3_full": {
+    "n_total": 51,
+    "n_accepted": 50,
+    "n_rejected": 1,
+    "accepted_only": {
+      "vert_deg": {
+        "p50": 0.83,
+        "p90": 2.09,
+        "mean": 1.45,
+        "max": 14.57
+      },
+      "horiz_1_deg": {
+        "p50": 1.35,
+        "p90": 4.4,
+        "mean": 2.09,
+        "max": 15.51
+      },
+      "horiz_2_deg": {
+        "p50": 1.24,
+        "p90": 4.08,
+        "mean": 2.12,
+        "max": 15.52
+      },
+      "mean_3axis_deg": {
+        "p50": 1.18,
+        "p90": 3.5,
+        "mean": 1.89,
+        "max": 11.28
+      },
+      "max_3axis_deg": {
+        "p50": 1.45,
+        "p90": 4.59,
+        "mean": 2.43,
+        "max": 15.52
+      },
+      "so3_deg": {
+        "p50": 1.47,
+        "p90": 4.59,
+        "mean": 2.48,
+        "max": 15.52
+      }
+    },
+    "with_rejected_tail_90deg": {
+      "vert_deg": {
+        "p50": 0.83,
+        "p90": 2.39,
+        "mean": 3.19,
+        "max": 90.0
+      },
+      "horiz_1_deg": {
+        "p50": 1.36,
+        "p90": 4.41,
+        "mean": 3.82,
+        "max": 90.0
+      },
+      "horiz_2_deg": {
+        "p50": 1.29,
+        "p90": 4.19,
+        "mean": 3.84,
+        "max": 90.0
+      },
+      "max_3axis_deg": {
+        "p50": 1.46,
+        "p90": 4.85,
+        "mean": 4.15,
+        "max": 90.0
+      },
+      "so3_deg": {
+        "p50": 1.48,
+        "p90": 4.85,
+        "mean": 5.96,
+        "max": 180.0
+      }
+    },
+    "per_scene": {
+      "P1020171": {
+        "vert": 0.83,
+        "horiz_1": 2.48,
+        "horiz_2": 2.59,
+        "max_3axis": 2.59,
+        "so3_deg": 2.6,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020816": {
+        "vert": 0.55,
+        "horiz_1": 1.36,
+        "horiz_2": 1.37,
+        "max_3axis": 1.37,
+        "so3_deg": 1.42,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020817": {
+        "vert": 0.5,
+        "horiz_1": 1.09,
+        "horiz_2": 1.2,
+        "max_3axis": 1.2,
+        "so3_deg": 1.2,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020819": {
+        "vert": 0.92,
+        "horiz_1": 1.46,
+        "horiz_2": 1.29,
+        "max_3axis": 1.46,
+        "so3_deg": 1.52,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020822": {
+        "vert": 2.04,
+        "horiz_1": 4.39,
+        "horiz_2": 4.85,
+        "max_3axis": 4.85,
+        "so3_deg": 4.85,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020824": {
+        "vert": 0.89,
+        "horiz_1": 0.84,
+        "horiz_2": 0.31,
+        "max_3axis": 0.89,
+        "so3_deg": 0.89,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020826": {
+        "vert": 0.55,
+        "horiz_1": 1.09,
+        "horiz_2": 1.2,
+        "max_3axis": 1.2,
+        "so3_deg": 1.21,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020830": {
+        "vert": 1.04,
+        "horiz_1": 1.16,
+        "horiz_2": 1.38,
+        "max_3axis": 1.38,
+        "so3_deg": 1.47,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020831": {
+        "vert": 1.41,
+        "horiz_1": 1.6,
+        "horiz_2": 1.0,
+        "max_3axis": 1.6,
+        "so3_deg": 1.66,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020833": {
+        "vert": 0.69,
+        "horiz_1": 0.85,
+        "horiz_2": 0.5,
+        "max_3axis": 0.85,
+        "so3_deg": 0.86,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020838": {
+        "vert": 0.55,
+        "horiz_1": 0.76,
+        "horiz_2": 0.63,
+        "max_3axis": 0.76,
+        "so3_deg": 0.8,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020847": {
+        "vert": 1.06,
+        "horiz_1": 1.02,
+        "horiz_2": 0.35,
+        "max_3axis": 1.06,
+        "so3_deg": 1.07,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020856": {
+        "vert": 0.34,
+        "horiz_1": 15.51,
+        "horiz_2": 15.52,
+        "max_3axis": 15.52,
+        "so3_deg": 15.52,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020867": {
+        "vert": 0.62,
+        "horiz_1": 1.8,
+        "horiz_2": 1.75,
+        "max_3axis": 1.8,
+        "so3_deg": 1.83,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1030004": {
+        "vert": 1.45,
+        "horiz_1": 4.41,
+        "horiz_2": 4.19,
+        "max_3axis": 4.41,
+        "so3_deg": 4.42,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040811": {
+        "vert": 0.43,
+        "horiz_1": 1.58,
+        "horiz_2": 1.64,
+        "max_3axis": 1.64,
+        "so3_deg": 1.64,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040812": {
+        "vert": 1.2,
+        "horiz_1": 0.66,
+        "horiz_2": 1.04,
+        "max_3axis": 1.2,
+        "so3_deg": 1.22,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040813": {
+        "vert": 1.37,
+        "horiz_1": 1.14,
+        "horiz_2": 0.81,
+        "max_3axis": 1.37,
+        "so3_deg": 1.39,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040814": {
+        "vert": 0.47,
+        "horiz_1": 0.55,
+        "horiz_2": 0.51,
+        "max_3axis": 0.55,
+        "so3_deg": 0.62,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040819": {
+        "vert": 1.78,
+        "horiz_1": 1.06,
+        "horiz_2": 1.47,
+        "max_3axis": 1.78,
+        "so3_deg": 1.8,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040823": {
+        "vert": 0.29,
+        "horiz_1": 0.6,
+        "horiz_2": 0.53,
+        "max_3axis": 0.6,
+        "so3_deg": 0.6,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040825": {
+        "vert": 0.74,
+        "horiz_1": 4.13,
+        "horiz_2": 4.06,
+        "max_3axis": 4.13,
+        "so3_deg": 4.13,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040826": {
+        "vert": 0.57,
+        "horiz_1": 1.2,
+        "horiz_2": 1.07,
+        "max_3axis": 1.2,
+        "so3_deg": 1.21,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040829": {
+        "vert": 0.16,
+        "horiz_1": 1.45,
+        "horiz_2": 1.46,
+        "max_3axis": 1.46,
+        "so3_deg": 1.46,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040833": {
+        "vert": 0.21,
+        "horiz_1": 1.09,
+        "horiz_2": 1.11,
+        "max_3axis": 1.11,
+        "so3_deg": 1.11,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1040839": {
+        "vert": 0.79,
+        "horiz_1": 1.66,
+        "horiz_2": 1.51,
+        "max_3axis": 1.66,
+        "so3_deg": 1.69,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040843": {
+        "vert": 0.32,
+        "horiz_1": 1.01,
+        "horiz_2": 0.97,
+        "max_3axis": 1.01,
+        "so3_deg": 1.02,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040850": {
+        "vert": 0.46,
+        "horiz_1": 0.41,
+        "horiz_2": 0.31,
+        "max_3axis": 0.46,
+        "so3_deg": 0.49,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040853": {
+        "vert": 0.82,
+        "horiz_1": 1.07,
+        "horiz_2": 1.09,
+        "max_3axis": 1.09,
+        "so3_deg": 1.23,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040856": {
+        "vert": 0.76,
+        "horiz_1": 1.44,
+        "horiz_2": 1.3,
+        "max_3axis": 1.44,
+        "so3_deg": 1.48,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040860": {
+        "vert": 0.35,
+        "horiz_1": 1.01,
+        "horiz_2": 0.96,
+        "max_3axis": 1.01,
+        "so3_deg": 1.02,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080011": {
+        "vert": 2.06,
+        "horiz_1": 1.65,
+        "horiz_2": 2.11,
+        "max_3axis": 2.11,
+        "so3_deg": 2.39,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080020": {
+        "vert": 0.79,
+        "horiz_1": 0.88,
+        "horiz_2": 0.64,
+        "max_3axis": 0.88,
+        "so3_deg": 0.95,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080031": {
+        "vert": 1.54,
+        "horiz_1": 1.49,
+        "horiz_2": 1.42,
+        "max_3axis": 1.54,
+        "so3_deg": 1.82,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080036": {
+        "vert": 0.79,
+        "horiz_1": 2.75,
+        "horiz_2": 2.67,
+        "max_3axis": 2.75,
+        "so3_deg": 2.76,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080047": {
+        "vert": 0.88,
+        "horiz_1": 0.69,
+        "horiz_2": 1.11,
+        "max_3axis": 1.11,
+        "so3_deg": 1.11,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080055": {
+        "vert": 1.84,
+        "horiz_1": 2.51,
+        "horiz_2": 2.33,
+        "max_3axis": 2.51,
+        "so3_deg": 2.75,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080056": {
+        "vert": 14.57,
+        "horiz_1": 4.11,
+        "horiz_2": 15.14,
+        "max_3axis": 15.14,
+        "so3_deg": 15.15,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080062": {
+        "vert": 0.65,
+        "horiz_1": 0.87,
+        "horiz_2": 0.58,
+        "max_3axis": 0.87,
+        "so3_deg": 0.87,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080063": {
+        "vert": 0.71,
+        "horiz_1": 1.03,
+        "horiz_2": 0.76,
+        "max_3axis": 1.03,
+        "so3_deg": 1.03,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1080074": {
+        "vert": 2.72,
+        "horiz_1": 2.33,
+        "horiz_2": 2.17,
+        "max_3axis": 2.72,
+        "so3_deg": 2.96,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080077": {
+        "vert": 2.39,
+        "horiz_1": 5.48,
+        "horiz_2": 5.97,
+        "max_3axis": 5.97,
+        "so3_deg": 5.97,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1080084": {
+        "vert": 4.3,
+        "horiz_1": 4.56,
+        "horiz_2": 1.53,
+        "max_3axis": 4.56,
+        "so3_deg": 4.57,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080100": {
+        "vert": 1.3,
+        "horiz_1": 0.84,
+        "horiz_2": 1.17,
+        "max_3axis": 1.3,
+        "so3_deg": 1.37,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1080104": {
+        "vert": 1.69,
+        "horiz_1": 1.58,
+        "horiz_2": 0.62,
+        "max_3axis": 1.69,
+        "so3_deg": 1.69,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080106": {
+        "vert": 1.48,
+        "horiz_1": 1.33,
+        "horiz_2": 1.68,
+        "max_3axis": 1.68,
+        "so3_deg": 1.84,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1080111": {
+        "vert": 6.28,
+        "horiz_1": 7.02,
+        "horiz_2": 3.47,
+        "max_3axis": 7.02,
+        "so3_deg": 7.09,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080113": {
+        "vert": 1.89,
+        "horiz_1": 1.57,
+        "horiz_2": 1.17,
+        "max_3axis": 1.89,
+        "so3_deg": 1.92,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080116": {
+        "vert": 1.87,
+        "horiz_1": 3.44,
+        "horiz_2": 3.08,
+        "max_3axis": 3.44,
+        "so3_deg": 3.52,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080119": {
+        "vert": 0.6,
+        "horiz_1": 0.72,
+        "horiz_2": 0.46,
+        "max_3axis": 0.72,
+        "so3_deg": 0.74,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      }
+    }
+  },
+  "task1_3axis_so3_base_k1_0": {
+    "n_total": 51,
+    "n_accepted": 47,
+    "n_rejected": 4,
+    "accepted_only": {
+      "vert_deg": {
+        "p50": 0.92,
+        "p90": 3.41,
+        "mean": 1.7,
+        "max": 14.57
+      },
+      "horiz_1_deg": {
+        "p50": 1.49,
+        "p90": 5.28,
+        "mean": 3.22,
+        "max": 41.87
+      },
+      "horiz_2_deg": {
+        "p50": 1.42,
+        "p90": 5.29,
+        "mean": 3.29,
+        "max": 41.8
+      },
+      "mean_3axis_deg": {
+        "p50": 1.34,
+        "p90": 4.9,
+        "mean": 2.74,
+        "max": 28.86
+      },
+      "max_3axis_deg": {
+        "p50": 1.66,
+        "p90": 6.2,
+        "mean": 3.62,
+        "max": 41.87
+      },
+      "so3_deg": {
+        "p50": 1.69,
+        "p90": 6.24,
+        "mean": 3.67,
+        "max": 41.89
+      }
+    },
+    "with_rejected_tail_90deg": {
+      "vert_deg": {
+        "p50": 1.06,
+        "p90": 6.28,
+        "mean": 8.62,
+        "max": 90.0
+      },
+      "horiz_1_deg": {
+        "p50": 1.58,
+        "p90": 15.51,
+        "mean": 10.03,
+        "max": 90.0
+      },
+      "horiz_2_deg": {
+        "p50": 1.51,
+        "p90": 15.52,
+        "mean": 10.09,
+        "max": 90.0
+      },
+      "max_3axis_deg": {
+        "p50": 1.69,
+        "p90": 15.52,
+        "mean": 10.4,
+        "max": 90.0
+      },
+      "so3_deg": {
+        "p50": 1.82,
+        "p90": 15.52,
+        "mean": 17.5,
+        "max": 180.0
+      }
+    },
+    "per_scene": {
+      "P1020171": {
+        "vert": 0.83,
+        "horiz_1": 2.48,
+        "horiz_2": 2.59,
+        "max_3axis": 2.59,
+        "so3_deg": 2.6,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020816": {
+        "vert": 0.55,
+        "horiz_1": 1.36,
+        "horiz_2": 1.37,
+        "max_3axis": 1.37,
+        "so3_deg": 1.42,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020817": {
+        "vert": 0.5,
+        "horiz_1": 1.09,
+        "horiz_2": 1.2,
+        "max_3axis": 1.2,
+        "so3_deg": 1.2,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020819": {
+        "vert": 0.92,
+        "horiz_1": 1.46,
+        "horiz_2": 1.29,
+        "max_3axis": 1.46,
+        "so3_deg": 1.52,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020822": {
+        "vert": 2.04,
+        "horiz_1": 4.39,
+        "horiz_2": 4.85,
+        "max_3axis": 4.85,
+        "so3_deg": 4.85,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020826": {
+        "vert": 0.55,
+        "horiz_1": 1.09,
+        "horiz_2": 1.2,
+        "max_3axis": 1.2,
+        "so3_deg": 1.21,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020830": {
+        "vert": 1.04,
+        "horiz_1": 1.16,
+        "horiz_2": 1.38,
+        "max_3axis": 1.38,
+        "so3_deg": 1.47,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020831": {
+        "vert": 1.41,
+        "horiz_1": 1.6,
+        "horiz_2": 1.0,
+        "max_3axis": 1.6,
+        "so3_deg": 1.66,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020833": {
+        "vert": 0.69,
+        "horiz_1": 0.85,
+        "horiz_2": 0.5,
+        "max_3axis": 0.85,
+        "so3_deg": 0.86,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020838": {
+        "vert": 0.41,
+        "horiz_1": 1.98,
+        "horiz_2": 2.01,
+        "max_3axis": 2.01,
+        "so3_deg": 2.02,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020847": {
+        "vert": 1.06,
+        "horiz_1": 1.02,
+        "horiz_2": 0.35,
+        "max_3axis": 1.06,
+        "so3_deg": 1.07,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1020856": {
+        "vert": 0.34,
+        "horiz_1": 15.51,
+        "horiz_2": 15.52,
+        "max_3axis": 15.52,
+        "so3_deg": 15.52,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1020867": {
+        "vert": 0.62,
+        "horiz_1": 1.8,
+        "horiz_2": 1.75,
+        "max_3axis": 1.8,
+        "so3_deg": 1.83,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1030004": {
+        "vert": 4.25,
+        "horiz_1": 5.29,
+        "horiz_2": 4.09,
+        "max_3axis": 5.29,
+        "so3_deg": 5.6,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040811": {
+        "vert": 0.43,
+        "horiz_1": 1.58,
+        "horiz_2": 1.64,
+        "max_3axis": 1.64,
+        "so3_deg": 1.64,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040812": {
+        "vert": 1.2,
+        "horiz_1": 0.66,
+        "horiz_2": 1.04,
+        "max_3axis": 1.2,
+        "so3_deg": 1.22,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040813": {
+        "vert": 1.37,
+        "horiz_1": 1.14,
+        "horiz_2": 0.81,
+        "max_3axis": 1.37,
+        "so3_deg": 1.39,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040814": {
+        "vert": 0.45,
+        "horiz_1": 0.73,
+        "horiz_2": 0.69,
+        "max_3axis": 0.73,
+        "so3_deg": 0.78,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040819": {
+        "vert": 1.78,
+        "horiz_1": 1.06,
+        "horiz_2": 1.47,
+        "max_3axis": 1.78,
+        "so3_deg": 1.8,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040823": {
+        "vert": 2.16,
+        "horiz_1": 0.94,
+        "horiz_2": 2.05,
+        "max_3axis": 2.16,
+        "so3_deg": 2.21,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040825": {
+        "vert": 0.74,
+        "horiz_1": 4.13,
+        "horiz_2": 4.06,
+        "max_3axis": 4.13,
+        "so3_deg": 4.13,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040829": {
+        "vert": 0.29,
+        "horiz_1": 2.95,
+        "horiz_2": 2.94,
+        "max_3axis": 2.95,
+        "so3_deg": 2.95,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040833": {
+        "vert": 2.9,
+        "horiz_1": 41.87,
+        "horiz_2": 41.8,
+        "max_3axis": 41.87,
+        "so3_deg": 41.89,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040839": {
+        "vert": 0.79,
+        "horiz_1": 1.66,
+        "horiz_2": 1.51,
+        "max_3axis": 1.66,
+        "so3_deg": 1.69,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040843": {
+        "vert": 0.54,
+        "horiz_1": 0.75,
+        "horiz_2": 0.54,
+        "max_3axis": 0.75,
+        "so3_deg": 0.76,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040850": {
+        "vert": 0.46,
+        "horiz_1": 0.41,
+        "horiz_2": 0.31,
+        "max_3axis": 0.46,
+        "so3_deg": 0.49,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040853": {
+        "vert": 0.82,
+        "horiz_1": 1.07,
+        "horiz_2": 1.09,
+        "max_3axis": 1.09,
+        "so3_deg": 1.23,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040856": {
+        "vert": 0.76,
+        "horiz_1": 1.44,
+        "horiz_2": 1.3,
+        "max_3axis": 1.44,
+        "so3_deg": 1.48,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1040860": {
+        "vert": 0.35,
+        "horiz_1": 1.01,
+        "horiz_2": 0.96,
+        "max_3axis": 1.01,
+        "so3_deg": 1.02,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080011": {
+        "vert": 4.18,
+        "horiz_1": 5.28,
+        "horiz_2": 6.54,
+        "max_3axis": 6.54,
+        "so3_deg": 6.64,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080020": {
+        "vert": 0.79,
+        "horiz_1": 0.88,
+        "horiz_2": 0.64,
+        "max_3axis": 0.88,
+        "so3_deg": 0.95,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080031": {
+        "vert": 1.54,
+        "horiz_1": 1.49,
+        "horiz_2": 1.42,
+        "max_3axis": 1.54,
+        "so3_deg": 1.82,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080036": {
+        "vert": 0.79,
+        "horiz_1": 2.75,
+        "horiz_2": 2.67,
+        "max_3axis": 2.75,
+        "so3_deg": 2.76,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080047": {
+        "vert": 0.88,
+        "horiz_1": 0.69,
+        "horiz_2": 1.11,
+        "max_3axis": 1.11,
+        "so3_deg": 1.11,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080055": {
+        "vert": 1.45,
+        "horiz_1": 3.94,
+        "horiz_2": 3.91,
+        "max_3axis": 3.94,
+        "so3_deg": 4.06,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080056": {
+        "vert": 14.57,
+        "horiz_1": 4.11,
+        "horiz_2": 15.14,
+        "max_3axis": 15.14,
+        "so3_deg": 15.15,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080063": {
+        "vert": 0.71,
+        "horiz_1": 1.03,
+        "horiz_2": 0.76,
+        "max_3axis": 1.03,
+        "so3_deg": 1.03,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1080074": {
+        "vert": 2.72,
+        "horiz_1": 2.33,
+        "horiz_2": 2.17,
+        "max_3axis": 2.72,
+        "so3_deg": 2.96,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080077": {
+        "vert": 2.39,
+        "horiz_1": 5.48,
+        "horiz_2": 5.97,
+        "max_3axis": 5.97,
+        "so3_deg": 5.97,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1080084": {
+        "vert": 4.3,
+        "horiz_1": 4.56,
+        "horiz_2": 1.53,
+        "max_3axis": 4.56,
+        "so3_deg": 4.57,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080100": {
+        "vert": 1.3,
+        "horiz_1": 0.84,
+        "horiz_2": 1.17,
+        "max_3axis": 1.3,
+        "so3_deg": 1.37,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1080104": {
+        "vert": 1.69,
+        "horiz_1": 1.58,
+        "horiz_2": 0.62,
+        "max_3axis": 1.69,
+        "so3_deg": 1.69,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080106": {
+        "vert": 1.48,
+        "horiz_1": 1.33,
+        "horiz_2": 1.68,
+        "max_3axis": 1.68,
+        "so3_deg": 1.84,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      },
+      "P1080111": {
+        "vert": 6.28,
+        "horiz_1": 7.02,
+        "horiz_2": 3.47,
+        "max_3axis": 7.02,
+        "so3_deg": 7.09,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080113": {
+        "vert": 1.89,
+        "horiz_1": 1.57,
+        "horiz_2": 1.17,
+        "max_3axis": 1.89,
+        "so3_deg": 1.92,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080116": {
+        "vert": 1.87,
+        "horiz_1": 3.44,
+        "horiz_2": 3.08,
+        "max_3axis": 3.44,
+        "so3_deg": 3.52,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      },
+      "P1080119": {
+        "vert": 0.6,
+        "horiz_1": 0.72,
+        "horiz_2": 0.46,
+        "max_3axis": 0.72,
+        "so3_deg": 0.74,
+        "perm": [
+          0,
+          1,
+          2
+        ]
+      }
+    }
+  },
+  "task2_k1_nonzero": {
+    "count": 12,
+    "rescued_from_k0_err": 3,
+    "v_err_wins_losses_ties": [
+      6,
+      2,
+      1
+    ],
+    "f_err_wins_losses_ties": [
+      7,
+      2,
+      0
+    ],
+    "rows": [
+      {
+        "name": "P1020824",
+        "k1_est": -0.06,
+        "k0_status": "Err",
+        "full_v_err": 0.89,
+        "base_v_err": null,
+        "dv_deg": null,
+        "full_f_err": 6.12,
+        "base_f_err": null,
+        "df_pct": null,
+        "full_so3": 0.89,
+        "base_so3": null,
+        "verdict_v": "RESCUED",
+        "verdict_f": "RESCUED",
+        "src": "q8_3vp_idx2",
+        "n_inliers": [
+          23,
+          11,
+          52
+        ]
+      },
+      {
+        "name": "P1020838",
+        "k1_est": -0.06,
+        "k0_status": "Ok",
+        "full_v_err": 0.6,
+        "base_v_err": 0.41,
+        "dv_deg": 0.19,
+        "full_f_err": 3.62,
+        "base_f_err": 9.73,
+        "df_pct": -6.11,
+        "full_so3": 0.8,
+        "base_so3": 2.02,
+        "verdict_v": "LOSS",
+        "verdict_f": "WIN",
+        "src": "q8_3vp_idx0",
+        "n_inliers": [
+          30,
+          24,
+          84
+        ]
+      },
+      {
+        "name": "P1030004",
+        "k1_est": -0.09,
+        "k0_status": "Ok",
+        "full_v_err": 1.48,
+        "base_v_err": 4.28,
+        "dv_deg": -2.8,
+        "full_f_err": 32.52,
+        "base_f_err": 19.46,
+        "df_pct": 13.06,
+        "full_so3": 4.42,
+        "base_so3": 5.6,
+        "verdict_v": "WIN",
+        "verdict_f": "LOSS",
+        "src": "q8_3vp_idx2",
+        "n_inliers": [
+          69,
+          24,
+          62
+        ]
+      },
+      {
+        "name": "P1040814",
+        "k1_est": -0.06,
+        "k0_status": "Ok",
+        "full_v_err": 0.43,
+        "base_v_err": 0.43,
+        "dv_deg": 0.0,
+        "full_f_err": 0.54,
+        "base_f_err": 3.9,
+        "df_pct": -3.36,
+        "full_so3": 0.62,
+        "base_so3": 0.78,
+        "verdict_v": "TIE",
+        "verdict_f": "WIN",
+        "src": "q8_3vp_idx2",
+        "n_inliers": [
+          61,
+          36,
+          43
+        ]
+      },
+      {
+        "name": "P1040823",
+        "k1_est": -0.09,
+        "k0_status": "Ok",
+        "full_v_err": 0.3,
+        "base_v_err": 2.11,
+        "dv_deg": -1.81,
+        "full_f_err": 5.57,
+        "base_f_err": 28.07,
+        "df_pct": -22.5,
+        "full_so3": 0.6,
+        "base_so3": 2.21,
+        "verdict_v": "WIN",
+        "verdict_f": "WIN",
+        "src": "q8_3vp_idx1",
+        "n_inliers": [
+          18,
+          21,
+          101
+        ]
+      },
+      {
+        "name": "P1040826",
+        "k1_est": -0.24,
+        "k0_status": "Err",
+        "full_v_err": 0.57,
+        "base_v_err": null,
+        "dv_deg": null,
+        "full_f_err": 48.33,
+        "base_f_err": null,
+        "df_pct": null,
+        "full_so3": 1.21,
+        "base_so3": null,
+        "verdict_v": "RESCUED",
+        "verdict_f": "RESCUED",
+        "src": "q8_3vp_idx0",
+        "n_inliers": [
+          63,
+          32,
+          18
+        ]
+      },
+      {
+        "name": "P1040829",
+        "k1_est": -0.03,
+        "k0_status": "Ok",
+        "full_v_err": 0.2,
+        "base_v_err": 0.32,
+        "dv_deg": -0.12,
+        "full_f_err": 7.79,
+        "base_f_err": 2.77,
+        "df_pct": 5.02,
+        "full_so3": 1.46,
+        "base_so3": 2.95,
+        "verdict_v": "WIN",
+        "verdict_f": "LOSS",
+        "src": "q8_3vp_idx1",
+        "n_inliers": [
+          113,
+          52,
+          49
+        ]
+      },
+      {
+        "name": "P1040833",
+        "k1_est": -0.165,
+        "k0_status": "Ok",
+        "full_v_err": 0.21,
+        "base_v_err": 2.92,
+        "dv_deg": -2.71,
+        "full_f_err": 6.1,
+        "base_f_err": 101.14,
+        "df_pct": -95.04,
+        "full_so3": 1.11,
+        "base_so3": 41.89,
+        "verdict_v": "WIN",
+        "verdict_f": "WIN",
+        "src": "q8_3vp_idx2",
+        "n_inliers": [
+          155,
+          82,
+          117
+        ]
+      },
+      {
+        "name": "P1040843",
+        "k1_est": -0.075,
+        "k0_status": "Ok",
+        "full_v_err": 0.37,
+        "base_v_err": 0.58,
+        "dv_deg": -0.21,
+        "full_f_err": 3.04,
+        "base_f_err": 7.49,
+        "df_pct": -4.45,
+        "full_so3": 1.02,
+        "base_so3": 0.76,
+        "verdict_v": "WIN",
+        "verdict_f": "WIN",
+        "src": "q8_3vp_idx2",
+        "n_inliers": [
+          97,
+          41,
+          102
+        ]
+      },
+      {
+        "name": "P1080011",
+        "k1_est": -0.075,
+        "k0_status": "Ok",
+        "full_v_err": 2.1,
+        "base_v_err": 4.22,
+        "dv_deg": -2.12,
+        "full_f_err": 1.65,
+        "base_f_err": 16.4,
+        "df_pct": -14.75,
+        "full_so3": 2.39,
+        "base_so3": 6.64,
+        "verdict_v": "WIN",
+        "verdict_f": "WIN",
+        "src": "q8_3vp_idx0",
+        "n_inliers": [
+          83,
+          33,
+          87
+        ]
+      },
+      {
+        "name": "P1080055",
+        "k1_est": -0.03,
+        "k0_status": "Ok",
+        "full_v_err": 1.86,
+        "base_v_err": 1.41,
+        "dv_deg": 0.45,
+        "full_f_err": 8.35,
+        "base_f_err": 16.4,
+        "df_pct": -8.05,
+        "full_so3": 2.75,
+        "base_so3": 4.06,
+        "verdict_v": "LOSS",
+        "verdict_f": "WIN",
+        "src": "q8_3vp_idx1",
+        "n_inliers": [
+          129,
+          42,
+          55
+        ]
+      },
+      {
+        "name": "P1080062",
+        "k1_est": -0.03,
+        "k0_status": "Err",
+        "full_v_err": 0.65,
+        "base_v_err": null,
+        "dv_deg": null,
+        "full_f_err": 5.27,
+        "base_f_err": null,
+        "df_pct": null,
+        "full_so3": 0.87,
+        "base_so3": null,
+        "verdict_v": "RESCUED",
+        "verdict_f": "RESCUED",
+        "src": "q8_3vp_idx0",
+        "n_inliers": [
+          112,
+          39,
+          104
+        ]
+      }
+    ]
+  },
+  "task3_worst3_horizon_audit": [
+    {
+      "name": "P1080056",
+      "v_err_deg": 14.59,
+      "f_est_px": 768.75,
+      "f_rel_err_pct": 13.9,
+      "k1_est": 0.0,
+      "n_inliers": [
+        103,
+        15,
+        29
+      ],
+      "l_inf_pred_abc": [
+        0.097194,
+        0.995265,
+        -485.153257
+      ],
+      "l_gt_ydown_abc": [
+        -0.00222,
+        0.999998,
+        -275.357507
+      ],
+      "pred_y_x0_x639": [
+        487.5,
+        425.1
+      ],
+      "gt_y_x0_x639": [
+        275.4,
+        276.8
+      ],
+      "reproj_from_rv_y_x0_x639": [
+        487.5,
+        425.1
+      ],
+      "pred_slope_deg": -5.58,
+      "gt_slope_deg": 0.13,
+      "pred_outside_480": false,
+      "pred_partially_outside_480": true,
+      "r_vert_est": [
+        0.0936,
+        0.95842,
+        -0.26956
+      ],
+      "vp_orth_col1_gt_ydown": [
+        -0.00222,
+        0.99928,
+        -0.03788
+      ],
+      "vert_3axis": {
+        "vert": 14.57,
+        "horiz_1": 4.11,
+        "horiz_2": 15.14,
+        "max_3axis": 15.14,
+        "so3_deg": 15.15,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "name": "P1080111",
+      "v_err_deg": 6.26,
+      "f_est_px": 793.12,
+      "f_rel_err_pct": 17.51,
+      "k1_est": 0.0,
+      "n_inliers": [
+        149,
+        40,
+        85
+      ],
+      "l_inf_pred_abc": [
+        -0.06626,
+        0.997802,
+        -372.836212
+      ],
+      "l_gt_ydown_abc": [
+        -0.007059,
+        0.999975,
+        -316.198493
+      ],
+      "pred_y_x0_x639": [
+        373.7,
+        416.1
+      ],
+      "gt_y_x0_x639": [
+        316.2,
+        320.7
+      ],
+      "reproj_from_rv_y_x0_x639": [
+        373.7,
+        416.1
+      ],
+      "pred_slope_deg": 3.8,
+      "gt_slope_deg": 0.4,
+      "pred_outside_480": false,
+      "pred_partially_outside_480": false,
+      "r_vert_est": [
+        -0.06504,
+        0.97938,
+        -0.19128
+      ],
+      "vp_orth_col1_gt_ydown": [
+        -0.00702,
+        0.99495,
+        -0.10012
+      ],
+      "vert_3axis": {
+        "vert": 6.28,
+        "horiz_1": 7.02,
+        "horiz_2": 3.47,
+        "max_3axis": 7.02,
+        "so3_deg": 7.09,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      }
+    },
+    {
+      "name": "P1080084",
+      "v_err_deg": 4.25,
+      "f_est_px": 742.5,
+      "f_rel_err_pct": 10.01,
+      "k1_est": 0.0,
+      "n_inliers": [
+        153,
+        4,
+        81
+      ],
+      "l_inf_pred_abc": [
+        0.019528,
+        0.999809,
+        -223.004413
+      ],
+      "l_gt_ydown_abc": [
+        0.001933,
+        -0.999998,
+        276.751184
+      ],
+      "pred_y_x0_x639": [
+        223.0,
+        210.6
+      ],
+      "gt_y_x0_x639": [
+        276.8,
+        278.0
+      ],
+      "reproj_from_rv_y_x0_x639": [
+        223.0,
+        210.6
+      ],
+      "pred_slope_deg": -1.12,
+      "gt_slope_deg": -179.89,
+      "pred_outside_480": false,
+      "pred_partially_outside_480": false,
+      "r_vert_est": [
+        0.01952,
+        0.99932,
+        0.03123
+      ],
+      "vp_orth_col1_gt_ydown": [
+        -0.00193,
+        0.99921,
+        -0.03981
+      ],
+      "vert_3axis": {
+        "vert": 4.3,
+        "horiz_1": 4.56,
+        "horiz_2": 1.53,
+        "max_3axis": 4.56,
+        "so3_deg": 4.57,
+        "perm": [
+          2,
+          1,
+          0
+        ]
+      }
+    }
+  ],
+  "task4_planar_2vp_audit": {
+    "test51_full_sources": {
+      "q8_3vp_idx1": 10,
+      "q8_3vp_idx0": 9,
+      "q8_3vp_idx2": 31,
+      "ERR": 1
+    },
+    "test51_base_sources": {
+      "q8_3vp_idx1": 11,
+      "q8_3vp_idx0": 6,
+      "q8_3vp_idx2": 30,
+      "ERR": 4
+    },
+    "train51_full_sources": {
+      "q8_3vp_idx2": 28,
+      "q8_3vp_idx1": 6,
+      "q8_3vp_idx0": 17
+    },
+    "train51_planar_scenes": [],
+    "gb14_full_prediction": {
+      "status": "Ok",
+      "solver_version": "1.1.0",
+      "mode": "full",
+      "image_wh": [
+        1280,
+        865
+      ],
+      "f_ref_px": 865.0,
+      "f_est_px": 1378.59,
+      "f_over_h_q8": 408,
+      "k1_est_at_f_ref": -0.21,
+      "k1_est_at_f720": -0.21,
+      "k1_est_at_f": -0.5334,
+      "k1_q8": -54,
+      "pitch_deg": 15.08,
+      "roll_deg": 1.79,
+      "dz_vec": [
+        0.03016,
+        0.9651,
+        0.26013
+      ],
+      "r_vert_q8": [
+        8,
+        256,
+        69
+      ],
+      "r_h1_q8": [
+        29,
+        -70,
+        256
+      ],
+      "r_h2_q8": [
+        -256,
+        1,
+        29
+      ],
+      "horizon_abc_q8": [
+        2048,
+        65536,
+        28152
+      ],
+      "vert_ambig": false,
+      "vp_orth_est": [
+        [
+          0.10862,
+          0.03016,
+          -0.99364
+        ],
+        [
+          -0.26219,
+          0.9651,
+          0.00388
+        ],
+        [
+          0.95888,
+          0.26013,
+          0.11256
+        ]
+      ],
+      "l_inf": [
+        0.031235,
+        0.999512,
+        -80.886418
+      ],
+      "manhattan_inlier_frac": 0.921,
+      "n_inliers": [
+        45,
+        19,
+        0
+      ],
+      "max_cos2_q16": 1,
+      "vert_axis_source": "planar_2vp_implied_z",
+      "core_q8_ok": true
+    },
+    "gb14_base_prediction": {
+      "status": "Err",
+      "error": "Degenerate",
+      "reason": "no_valid_orthogonal_3vp_triplet"
+    }
+  }
+}

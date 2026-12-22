@@ -22,7 +22,24 @@ from optic_nerve._geo60_ffi import (
     Geo60EvalResult,
     PruneMode,
 )
+from optic_nerve.cctv_night import (
+    AsyncSlmQueue,
+    CctvNightConfig,
+    LightIrGate,
+    NightCctvPipeline,
+    NightFrameResult,
+    NightRoiEval,
+    SlmDispatchEvent,
+    TrackSlmGate,
+    merge_vertical_person_boxes,
+    prefilter_nocturnal_roi,
+)
 from optic_nerve.event_emitter import DEFAULT_CAMERA_ID, SCHEMA_VERSION, EventEmitter
+from optic_nerve.event_runner import (
+    CooldownCache,
+    EventRunnerConfig,
+    SceneEventRunner,
+)
 from optic_nerve.geo60_adapter import (
     DEFAULT_CONFIDENCE_DIST_SCALE,
     DEFAULT_MAX_TOPK_ENTROPY,
@@ -43,8 +60,54 @@ from optic_nerve.geo60_adapter import (
     parse_prune_mode,
 )
 from optic_nerve.hud_renderer import HUD_HEIGHT, HUD_WIDTH, TelemetryHUDRenderer
+from optic_nerve.inline_inspection import (
+    DEFAULT_AOI_SKU_PROFILES,
+    InlineInspector,
+    InspectionReport,
+    InspectionThresholds,
+    SkuReferenceProfile,
+)
+from optic_nerve.novelty_table import (
+    NoveltyResult,
+    SpatialTemporalNoveltyTable,
+    build_event_jsonl_v1_0,
+    compute_hour_bucket,
+    estimate_is_ir_mode,
+)
 from optic_nerve.outdoor_guard import OutdoorMotionGuard, bg_lr_to_motion_shift
 from optic_nerve.slm_cortex import OllamaSLMCortex
+from optic_nerve.stage15_ir import (
+    SEMANTIC_CATEGORIES,
+    IrBitmapFeatures,
+    Stage15SemanticResult,
+    classify_stage15_semantic,
+    extract_ir_bitmap_features,
+)
+from optic_nerve.stage15b_dnn import (
+    STAGE15B_GENERIC_CATEGORIES,
+    YOLOX_S_DEFAULT_PATH,
+    YOLOX_S_DEFAULT_SHA256,
+    AsyncDnnWorker,
+    DnnDetection,
+    DnnSpatialDedupCache,
+    Stage15bConfig,
+    Stage15bResult,
+    YoloxStage15bClassifier,
+    clean_stage15b_fallback,
+    letterbox_yolox_bgr,
+    map_coco_id_to_generic,
+)
+from optic_nerve.spatial_ray_solver import (
+    CameraSceneProfile,
+    PlimptonRay60,
+    PortalZone,
+    RayFrameSolution,
+    RayProjection,
+    RayTrack,
+    SpatialRaySolver,
+    angle_to_sector,
+    project_roi_to_ray,
+)
 from optic_nerve.temporal_tracker import (
     DEFAULT_HFOV_DEG,
     ENTROPY_SPIKE_ENTER,
@@ -55,10 +118,29 @@ from optic_nerve.temporal_tracker import (
     project_bbox_to_ray,
 )
 
-__version__ = "1.1.0"
+__version__ = "1.4.0"
+
+
+def set_active_bank(bank: str | int) -> str:
+    """Switch active embedded domain cartridge ('optic'/0, 'ray'/1, 'aoi'/2)."""
+    return get_geo60_engine().set_active_bank(bank)
+
+
+def get_active_bank() -> str:
+    """Return currently active embedded domain cartridge name."""
+    return get_geo60_engine().get_active_bank()
+
+
+def available_banks() -> list[str]:
+    """Return list of embedded domain cartridges compiled into libgeo60.so."""
+    return get_geo60_engine().available_banks()
+
 
 __all__ = [
     "__version__",
+    "set_active_bank",
+    "get_active_bank",
+    "available_banks",
     "SCHEMA_VERSION",
     "GEO60_BYTECODE_LEN",
     "GEO60_BYTECODE_ALIGN",
@@ -81,6 +163,9 @@ __all__ = [
     "Geo60EvalResult",
     "PruneMode",
     "EventEmitter",
+    "CooldownCache",
+    "EventRunnerConfig",
+    "SceneEventRunner",
     "build_bank",
     "build_bank_from_dir",
     "extract_object_mask",
@@ -112,6 +197,52 @@ __all__ = [
     "OllamaSLMCortex",
     "TemporalTracker",
     "TrackState",
+    "PlimptonRay60",
+    "PortalZone",
+    "CameraSceneProfile",
+    "RayProjection",
+    "RayTrack",
+    "RayFrameSolution",
+    "SpatialRaySolver",
+    "angle_to_sector",
+    "project_roi_to_ray",
+    "SkuReferenceProfile",
+    "DEFAULT_AOI_SKU_PROFILES",
+    "InspectionThresholds",
+    "InspectionReport",
+    "InlineInspector",
+    "AsyncSlmQueue",
+    "CctvNightConfig",
+    "LightIrGate",
+    "SlmDispatchEvent",
+    "TrackSlmGate",
+    "NightRoiEval",
+    "NightFrameResult",
+    "NightCctvPipeline",
+    "merge_vertical_person_boxes",
+    "prefilter_nocturnal_roi",
+    "SEMANTIC_CATEGORIES",
+    "IrBitmapFeatures",
+    "Stage15SemanticResult",
+    "extract_ir_bitmap_features",
+    "classify_stage15_semantic",
+    "NoveltyResult",
+    "SpatialTemporalNoveltyTable",
+    "build_event_jsonl_v1_0",
+    "compute_hour_bucket",
+    "estimate_is_ir_mode",
+    "STAGE15B_GENERIC_CATEGORIES",
+    "YOLOX_S_DEFAULT_PATH",
+    "YOLOX_S_DEFAULT_SHA256",
+    "Stage15bConfig",
+    "DnnDetection",
+    "Stage15bResult",
+    "DnnSpatialDedupCache",
+    "YoloxStage15bClassifier",
+    "AsyncDnnWorker",
+    "map_coco_id_to_generic",
+    "clean_stage15b_fallback",
+    "letterbox_yolox_bgr",
 ]
 
 

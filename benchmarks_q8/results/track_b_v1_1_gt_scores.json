@@ -1,0 +1,78 @@
+{
+  "epfl_terrace1_c0": {
+    "full_k1_on": {
+      "layout": "row_flip_y",
+      "uniform_scale_cosmetic": 0.08571,
+      "rot_deg": 0.8,
+      "n_gt_dets": 214,
+      "n_pred_dets": 174,
+      "n_matched": 157,
+      "recall_pct": 73.4,
+      "precision_pct": 90.2,
+      "err_cells_p50": 0.57,
+      "err_cells_p90": 1.28,
+      "err_cm_p50_cosmetic_25cm": 14.4,
+      "err_cm_p90_cosmetic_25cm": 32.0,
+      "n_pred_tracks_in_gt": 55,
+      "n_gt_pids_matched": 9,
+      "n_duplicate_track_splits": 87,
+      "n_unmatched_pred_dets": 17
+    },
+    "k1_0": {
+      "layout": "row_flip_y",
+      "uniform_scale_cosmetic": 0.086824,
+      "rot_deg": 0.9,
+      "n_gt_dets": 214,
+      "n_pred_dets": 177,
+      "n_matched": 158,
+      "recall_pct": 73.8,
+      "precision_pct": 89.3,
+      "err_cells_p50": 0.6,
+      "err_cells_p90": 1.32,
+      "err_cm_p50_cosmetic_25cm": 15.0,
+      "err_cm_p90_cosmetic_25cm": 33.0,
+      "n_pred_tracks_in_gt": 59,
+      "n_gt_pids_matched": 9,
+      "n_duplicate_track_splits": 85,
+      "n_unmatched_pred_dets": 19
+    }
+  },
+  "epfl_passageway1_c0": {
+    "full_k1_on": {
+      "layout": "row_major",
+      "uniform_scale_cosmetic": 0.128223,
+      "rot_deg": 22.6,
+      "n_gt_dets": 79,
+      "n_pred_dets": 34,
+      "n_matched": 16,
+      "recall_pct": 20.3,
+      "precision_pct": 47.1,
+      "err_cells_p50": 3.17,
+      "err_cells_p90": 4.5,
+      "err_cm_p50_cosmetic_25cm": 79.2,
+      "err_cm_p90_cosmetic_25cm": 112.5,
+      "n_pred_tracks_in_gt": 7,
+      "n_gt_pids_matched": 4,
+      "n_duplicate_track_splits": 6,
+      "n_unmatched_pred_dets": 18
+    },
+    "k1_0": {
+      "layout": "row_major",
+      "uniform_scale_cosmetic": 0.128223,
+      "rot_deg": 22.6,
+      "n_gt_dets": 79,
+      "n_pred_dets": 34,
+      "n_matched": 16,
+      "recall_pct": 20.3,
+      "precision_pct": 47.1,
+      "err_cells_p50": 3.17,
+      "err_cells_p90": 4.5,
+      "err_cm_p50_cosmetic_25cm": 79.2,
+      "err_cm_p90_cosmetic_25cm": 112.5,
+      "n_pred_tracks_in_gt": 7,
+      "n_gt_pids_matched": 4,
+      "n_duplicate_track_splits": 6,
+      "n_unmatched_pred_dets": 18
+    }
+  }
+}

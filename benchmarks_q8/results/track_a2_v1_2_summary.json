@@ -1,0 +1,1139 @@
+{
+  "schema": "optic-3d-track-a2-v1.2-blind/1.0",
+  "wall_time_s": 180.4,
+  "group_c_all": {
+    "v1_2_full": {
+      "n_total": 36,
+      "n_accepted": 33,
+      "n_rejected": 3,
+      "coverage_pct": 91.7,
+      "rejection_rate_pct": 8.3,
+      "n_exif_fgt_total": 30,
+      "n_exif_fgt_accepted": 27,
+      "f_rel_p50_pct": 15.4,
+      "f_rel_p90_pct": 149.8,
+      "k1_median": 0.0,
+      "k1_mean": -0.0259,
+      "k1_min": -0.24,
+      "k1_nonzero_pct": 21.2,
+      "k1_at_f_min": -0.1857,
+      "low_axis_support_pct": 39.4,
+      "vert_ambig_pct": 0.0,
+      "mean_cpu_ms": 6119.9,
+      "max_peak_ram_mib": 6.97,
+      "top_reasons": [
+        [
+          "no_valid_orthogonal_3vp_triplet",
+          3
+        ]
+      ]
+    },
+    "v1_2_k1_0": {
+      "n_total": 36,
+      "n_accepted": 31,
+      "n_rejected": 5,
+      "coverage_pct": 86.1,
+      "rejection_rate_pct": 13.9,
+      "n_exif_fgt_total": 30,
+      "n_exif_fgt_accepted": 25,
+      "f_rel_p50_pct": 16.99,
+      "f_rel_p90_pct": 118.23,
+      "k1_median": 0.0,
+      "k1_mean": 0.0,
+      "k1_min": 0.0,
+      "k1_nonzero_pct": 0.0,
+      "k1_at_f_min": 0.0,
+      "low_axis_support_pct": 35.5,
+      "vert_ambig_pct": 0.0,
+      "mean_cpu_ms": 954.4,
+      "max_peak_ram_mib": 3.18,
+      "top_reasons": [
+        [
+          "no_valid_orthogonal_3vp_triplet",
+          5
+        ]
+      ]
+    },
+    "v1_1_full": {
+      "n_total": 36,
+      "n_accepted": 35,
+      "n_rejected": 1,
+      "coverage_pct": 97.2,
+      "rejection_rate_pct": 2.8,
+      "n_exif_fgt_total": 30,
+      "n_exif_fgt_accepted": 29,
+      "f_rel_p50_pct": 15.4,
+      "f_rel_p90_pct": 145.84,
+      "k1_median": 0.0,
+      "k1_mean": -0.0369,
+      "k1_min": -0.24,
+      "k1_nonzero_pct": 25.7,
+      "k1_at_f_min": -2.9927,
+      "low_axis_support_pct": 0.0,
+      "vert_ambig_pct": 0.0,
+      "mean_cpu_ms": 6291.8,
+      "max_peak_ram_mib": 5.42,
+      "top_reasons": [
+        [
+          "no_valid_orthogonal_3vp_triplet",
+          1
+        ]
+      ]
+    }
+  },
+  "group_c_by_bucket": {
+    "C1_standard": {
+      "v1_2_full": {
+        "n_total": 16,
+        "n_accepted": 14,
+        "n_rejected": 2,
+        "coverage_pct": 87.5,
+        "rejection_rate_pct": 12.5,
+        "n_exif_fgt_total": 13,
+        "n_exif_fgt_accepted": 11,
+        "f_rel_p50_pct": 10.44,
+        "f_rel_p90_pct": 46.25,
+        "k1_median": 0.0,
+        "k1_mean": -0.0171,
+        "k1_min": -0.18,
+        "k1_nonzero_pct": 14.3,
+        "k1_at_f_min": -0.1857,
+        "low_axis_support_pct": 28.6,
+        "vert_ambig_pct": 0.0,
+        "mean_cpu_ms": 5704.2,
+        "max_peak_ram_mib": 6.97,
+        "top_reasons": [
+          [
+            "no_valid_orthogonal_3vp_triplet",
+            2
+          ]
+        ]
+      },
+      "v1_2_k1_0": {
+        "n_total": 16,
+        "n_accepted": 13,
+        "n_rejected": 3,
+        "coverage_pct": 81.2,
+        "rejection_rate_pct": 18.8,
+        "n_exif_fgt_total": 13,
+        "n_exif_fgt_accepted": 10,
+        "f_rel_p50_pct": 14.66,
+        "f_rel_p90_pct": 64.04,
+        "k1_median": 0.0,
+        "k1_mean": 0.0,
+        "k1_min": 0.0,
+        "k1_nonzero_pct": 0.0,
+        "k1_at_f_min": 0.0,
+        "low_axis_support_pct": 30.8,
+        "vert_ambig_pct": 0.0,
+        "mean_cpu_ms": 931.4,
+        "max_peak_ram_mib": 3.18,
+        "top_reasons": [
+          [
+            "no_valid_orthogonal_3vp_triplet",
+            3
+          ]
+        ]
+      },
+      "v1_1_full": {
+        "n_total": 16,
+        "n_accepted": 16,
+        "n_rejected": 0,
+        "coverage_pct": 100.0,
+        "rejection_rate_pct": 0.0,
+        "n_exif_fgt_total": 13,
+        "n_exif_fgt_accepted": 13,
+        "f_rel_p50_pct": 10.44,
+        "f_rel_p90_pct": 43.82,
+        "k1_median": 0.0,
+        "k1_mean": -0.0422,
+        "k1_min": -0.24,
+        "k1_nonzero_pct": 25.0,
+        "k1_at_f_min": -2.9927,
+        "low_axis_support_pct": 0.0,
+        "vert_ambig_pct": 0.0,
+        "mean_cpu_ms": 6252.7,
+        "max_peak_ram_mib": 5.31,
+        "top_reasons": []
+      }
+    },
+    "C2_wide_barrel": {
+      "v1_2_full": {
+        "n_total": 12,
+        "n_accepted": 11,
+        "n_rejected": 1,
+        "coverage_pct": 91.7,
+        "rejection_rate_pct": 8.3,
+        "n_exif_fgt_total": 12,
+        "n_exif_fgt_accepted": 11,
+        "f_rel_p50_pct": 33.17,
+        "f_rel_p90_pct": 176.1,
+        "k1_median": 0.0,
+        "k1_mean": -0.03,
+        "k1_min": -0.24,
+        "k1_nonzero_pct": 18.2,
+        "k1_at_f_min": -0.178,
+        "low_axis_support_pct": 54.5,
+        "vert_ambig_pct": 0.0,
+        "mean_cpu_ms": 5866.5,
+        "max_peak_ram_mib": 5.42,
+        "top_reasons": [
+          [
+            "no_valid_orthogonal_3vp_triplet",
+            1
+          ]
+        ]
+      },
+      "v1_2_k1_0": {
+        "n_total": 12,
+        "n_accepted": 10,
+        "n_rejected": 2,
+        "coverage_pct": 83.3,
+        "rejection_rate_pct": 16.7,
+        "n_exif_fgt_total": 12,
+        "n_exif_fgt_accepted": 10,
+        "f_rel_p50_pct": 24.53,
+        "f_rel_p90_pct": 163.13,
+        "k1_median": 0.0,
+        "k1_mean": 0.0,
+        "k1_min": 0.0,
+        "k1_nonzero_pct": 0.0,
+        "k1_at_f_min": 0.0,
+        "low_axis_support_pct": 50.0,
+        "vert_ambig_pct": 0.0,
+        "mean_cpu_ms": 924.9,
+        "max_peak_ram_mib": 3.07,
+        "top_reasons": [
+          [
+            "no_valid_orthogonal_3vp_triplet",
+            2
+          ]
+        ]
+      },
+      "v1_1_full": {
+        "n_total": 12,
+        "n_accepted": 11,
+        "n_rejected": 1,
+        "coverage_pct": 91.7,
+        "rejection_rate_pct": 8.3,
+        "n_exif_fgt_total": 12,
+        "n_exif_fgt_accepted": 11,
+        "f_rel_p50_pct": 33.17,
+        "f_rel_p90_pct": 176.1,
+        "k1_median": 0.0,
+        "k1_mean": -0.03,
+        "k1_min": -0.24,
+        "k1_nonzero_pct": 18.2,
+        "k1_at_f_min": -0.178,
+        "low_axis_support_pct": 0.0,
+        "vert_ambig_pct": 0.0,
+        "mean_cpu_ms": 5670.1,
+        "max_peak_ram_mib": 5.42,
+        "top_reasons": [
+          [
+            "no_valid_orthogonal_3vp_triplet",
+            1
+          ]
+        ]
+      }
+    },
+    "C3_tele_or_indoor": {
+      "v1_2_full": {
+        "n_total": 8,
+        "n_accepted": 8,
+        "n_rejected": 0,
+        "coverage_pct": 100.0,
+        "rejection_rate_pct": 0.0,
+        "n_exif_fgt_total": 5,
+        "n_exif_fgt_accepted": 5,
+        "f_rel_p50_pct": 10.76,
+        "f_rel_p90_pct": 15.81,
+        "k1_median": 0.0,
+        "k1_mean": -0.0356,
+        "k1_min": -0.15,
+        "k1_nonzero_pct": 37.5,
+        "k1_at_f_min": -0.1756,
+        "low_axis_support_pct": 37.5,
+        "vert_ambig_pct": 0.0,
+        "mean_cpu_ms": 7331.1,
+        "max_peak_ram_mib": 5.1,
+        "top_reasons": []
+      },
+      "v1_2_k1_0": {
+        "n_total": 8,
+        "n_accepted": 8,
+        "n_rejected": 0,
+        "coverage_pct": 100.0,
+        "rejection_rate_pct": 0.0,
+        "n_exif_fgt_total": 5,
+        "n_exif_fgt_accepted": 5,
+        "f_rel_p50_pct": 16.99,
+        "f_rel_p90_pct": 55.99,
+        "k1_median": 0.0,
+        "k1_mean": 0.0,
+        "k1_min": 0.0,
+        "k1_nonzero_pct": 0.0,
+        "k1_at_f_min": 0.0,
+        "low_axis_support_pct": 25.0,
+        "vert_ambig_pct": 0.0,
+        "mean_cpu_ms": 1044.5,
+        "max_peak_ram_mib": 2.73,
+        "top_reasons": []
+      },
+      "v1_1_full": {
+        "n_total": 8,
+        "n_accepted": 8,
+        "n_rejected": 0,
+        "coverage_pct": 100.0,
+        "rejection_rate_pct": 0.0,
+        "n_exif_fgt_total": 5,
+        "n_exif_fgt_accepted": 5,
+        "f_rel_p50_pct": 10.76,
+        "f_rel_p90_pct": 15.81,
+        "k1_median": 0.0,
+        "k1_mean": -0.0356,
+        "k1_min": -0.15,
+        "k1_nonzero_pct": 37.5,
+        "k1_at_f_min": -0.1756,
+        "low_axis_support_pct": 0.0,
+        "vert_ambig_pct": 0.0,
+        "mean_cpu_ms": 7302.7,
+        "max_peak_ram_mib": 5.1,
+        "top_reasons": []
+      }
+    }
+  },
+  "group_b2_all": {
+    "v1_2_full": {
+      "n_total": 46,
+      "n_rejected": 31,
+      "n_false_positives": 15,
+      "rejection_rate_pct": 67.4,
+      "mean_cpu_ms": 3976.9,
+      "max_peak_ram_mib": 5.07,
+      "by_category": {
+        "curved_facades_arches": {
+          "n": 8,
+          "rejected": 2,
+          "rej_pct": 25.0
+        },
+        "dense_vegetation": {
+          "n": 8,
+          "rejected": 8,
+          "rej_pct": 100.0
+        },
+        "diagonal_stairs_paths": {
+          "n": 8,
+          "rejected": 8,
+          "rej_pct": 100.0
+        },
+        "night_motion_blur": {
+          "n": 6,
+          "rejected": 2,
+          "rej_pct": 33.3
+        },
+        "organic_interiors_caves": {
+          "n": 8,
+          "rejected": 5,
+          "rej_pct": 62.5
+        },
+        "sloped_roofs_non_manhattan": {
+          "n": 8,
+          "rejected": 6,
+          "rej_pct": 75.0
+        }
+      },
+      "false_positives": [
+        {
+          "filename": "gb2_organic_interiors_caves_01.jpg",
+          "category": "organic_interiors_caves",
+          "k1": -0.18,
+          "k1_at_f": -0.2002,
+          "f_est": 899.65,
+          "n_inliers": [
+            23,
+            22,
+            4
+          ],
+          "inl_frac": 0.857,
+          "src": "q8_3vp_idx0",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_organic_interiors_caves_02.jpg",
+          "category": "organic_interiors_caves",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 825.0,
+          "n_inliers": [
+            176,
+            157,
+            3
+          ],
+          "inl_frac": 0.749,
+          "src": "q8_3vp_idx1",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_organic_interiors_caves_08.jpg",
+          "category": "organic_interiors_caves",
+          "k1": -0.09,
+          "k1_at_f": -0.155,
+          "f_est": 630.0,
+          "n_inliers": [
+            18,
+            12,
+            7
+          ],
+          "inl_frac": 0.524,
+          "src": "q8_3vp_idx0",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_sloped_roofs_non_manhattan_04.jpg",
+          "category": "sloped_roofs_non_manhattan",
+          "k1": -0.09,
+          "k1_at_f": -0.0491,
+          "f_est": 530.82,
+          "n_inliers": [
+            94,
+            5,
+            4
+          ],
+          "inl_frac": 0.746,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_sloped_roofs_non_manhattan_06.jpg",
+          "category": "sloped_roofs_non_manhattan",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 969.0,
+          "n_inliers": [
+            61,
+            16,
+            79
+          ],
+          "inl_frac": 0.804,
+          "src": "q8_3vp_idx2",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_curved_facades_arches_02.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 506.25,
+          "n_inliers": [
+            18,
+            9,
+            6
+          ],
+          "inl_frac": 0.513,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_curved_facades_arches_03.jpg",
+          "category": "curved_facades_arches",
+          "k1": -0.12,
+          "k1_at_f": -0.2561,
+          "f_est": 1402.5,
+          "n_inliers": [
+            52,
+            9,
+            11
+          ],
+          "inl_frac": 0.944,
+          "src": "q8_3vp_idx1",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_curved_facades_arches_05.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1419.39,
+          "n_inliers": [
+            131,
+            49,
+            14
+          ],
+          "inl_frac": 0.453,
+          "src": "q8_3vp_idx2",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_curved_facades_arches_06.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1069.24,
+          "n_inliers": [
+            53,
+            39,
+            47
+          ],
+          "inl_frac": 0.574,
+          "src": "q8_3vp_idx2",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_curved_facades_arches_07.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1431.32,
+          "n_inliers": [
+            55,
+            4,
+            79
+          ],
+          "inl_frac": 0.795,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_curved_facades_arches_08.jpg",
+          "category": "curved_facades_arches",
+          "k1": -0.18,
+          "k1_at_f": -0.0363,
+          "f_est": 868.79,
+          "n_inliers": [
+            18,
+            6,
+            28
+          ],
+          "inl_frac": 0.766,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_night_motion_blur_03.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 2085.85,
+          "n_inliers": [
+            26,
+            4,
+            27
+          ],
+          "inl_frac": 0.45,
+          "src": "q8_3vp_idx0",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_night_motion_blur_04.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 635.25,
+          "n_inliers": [
+            86,
+            4,
+            3
+          ],
+          "inl_frac": 0.881,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_night_motion_blur_05.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1159.55,
+          "n_inliers": [
+            155,
+            10,
+            19
+          ],
+          "inl_frac": 0.913,
+          "src": "q8_3vp_idx1",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_night_motion_blur_06.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1725.0,
+          "n_inliers": [
+            136,
+            5,
+            6
+          ],
+          "inl_frac": 0.888,
+          "src": "q8_3vp_idx1",
+          "low_sup": true
+        }
+      ]
+    },
+    "v1_2_k1_0": {
+      "n_total": 46,
+      "n_rejected": 32,
+      "n_false_positives": 14,
+      "rejection_rate_pct": 69.6,
+      "mean_cpu_ms": 654.1,
+      "max_peak_ram_mib": 2.68,
+      "by_category": {
+        "curved_facades_arches": {
+          "n": 8,
+          "rejected": 3,
+          "rej_pct": 37.5
+        },
+        "dense_vegetation": {
+          "n": 8,
+          "rejected": 8,
+          "rej_pct": 100.0
+        },
+        "diagonal_stairs_paths": {
+          "n": 8,
+          "rejected": 8,
+          "rej_pct": 100.0
+        },
+        "night_motion_blur": {
+          "n": 6,
+          "rejected": 2,
+          "rej_pct": 33.3
+        },
+        "organic_interiors_caves": {
+          "n": 8,
+          "rejected": 5,
+          "rej_pct": 62.5
+        },
+        "sloped_roofs_non_manhattan": {
+          "n": 8,
+          "rejected": 6,
+          "rej_pct": 75.0
+        }
+      },
+      "false_positives": [
+        {
+          "filename": "gb2_organic_interiors_caves_01.jpg",
+          "category": "organic_interiors_caves",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1476.09,
+          "n_inliers": [
+            14,
+            5,
+            25
+          ],
+          "inl_frac": 0.748,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_organic_interiors_caves_02.jpg",
+          "category": "organic_interiors_caves",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 825.0,
+          "n_inliers": [
+            176,
+            157,
+            3
+          ],
+          "inl_frac": 0.749,
+          "src": "q8_3vp_idx1",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_organic_interiors_caves_08.jpg",
+          "category": "organic_interiors_caves",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 549.38,
+          "n_inliers": [
+            17,
+            13,
+            4
+          ],
+          "inl_frac": 0.466,
+          "src": "q8_3vp_idx1",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_sloped_roofs_non_manhattan_04.jpg",
+          "category": "sloped_roofs_non_manhattan",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 564.53,
+          "n_inliers": [
+            99,
+            5,
+            3
+          ],
+          "inl_frac": 0.704,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_sloped_roofs_non_manhattan_06.jpg",
+          "category": "sloped_roofs_non_manhattan",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 969.0,
+          "n_inliers": [
+            61,
+            16,
+            79
+          ],
+          "inl_frac": 0.804,
+          "src": "q8_3vp_idx2",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_curved_facades_arches_02.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 506.25,
+          "n_inliers": [
+            18,
+            9,
+            6
+          ],
+          "inl_frac": 0.513,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_curved_facades_arches_05.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1419.39,
+          "n_inliers": [
+            131,
+            49,
+            14
+          ],
+          "inl_frac": 0.453,
+          "src": "q8_3vp_idx2",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_curved_facades_arches_06.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1069.24,
+          "n_inliers": [
+            53,
+            39,
+            47
+          ],
+          "inl_frac": 0.574,
+          "src": "q8_3vp_idx2",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_curved_facades_arches_07.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1431.32,
+          "n_inliers": [
+            55,
+            4,
+            79
+          ],
+          "inl_frac": 0.795,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_curved_facades_arches_08.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1578.93,
+          "n_inliers": [
+            13,
+            8,
+            25
+          ],
+          "inl_frac": 0.573,
+          "src": "q8_3vp_idx2",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_night_motion_blur_03.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 2085.85,
+          "n_inliers": [
+            26,
+            4,
+            27
+          ],
+          "inl_frac": 0.45,
+          "src": "q8_3vp_idx0",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_night_motion_blur_04.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 635.25,
+          "n_inliers": [
+            86,
+            4,
+            3
+          ],
+          "inl_frac": 0.881,
+          "src": "q8_3vp_idx2",
+          "low_sup": true
+        },
+        {
+          "filename": "gb2_night_motion_blur_05.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1159.55,
+          "n_inliers": [
+            155,
+            10,
+            19
+          ],
+          "inl_frac": 0.913,
+          "src": "q8_3vp_idx1",
+          "low_sup": false
+        },
+        {
+          "filename": "gb2_night_motion_blur_06.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1725.0,
+          "n_inliers": [
+            136,
+            5,
+            6
+          ],
+          "inl_frac": 0.888,
+          "src": "q8_3vp_idx1",
+          "low_sup": true
+        }
+      ]
+    },
+    "v1_1_full": {
+      "n_total": 46,
+      "n_rejected": 28,
+      "n_false_positives": 18,
+      "rejection_rate_pct": 60.9,
+      "mean_cpu_ms": 4351.2,
+      "max_peak_ram_mib": 5.07,
+      "by_category": {
+        "curved_facades_arches": {
+          "n": 8,
+          "rejected": 2,
+          "rej_pct": 25.0
+        },
+        "dense_vegetation": {
+          "n": 8,
+          "rejected": 8,
+          "rej_pct": 100.0
+        },
+        "diagonal_stairs_paths": {
+          "n": 8,
+          "rejected": 7,
+          "rej_pct": 87.5
+        },
+        "night_motion_blur": {
+          "n": 6,
+          "rejected": 2,
+          "rej_pct": 33.3
+        },
+        "organic_interiors_caves": {
+          "n": 8,
+          "rejected": 5,
+          "rej_pct": 62.5
+        },
+        "sloped_roofs_non_manhattan": {
+          "n": 8,
+          "rejected": 4,
+          "rej_pct": 50.0
+        }
+      },
+      "false_positives": [
+        {
+          "filename": "gb2_diagonal_stairs_paths_03.jpg",
+          "category": "diagonal_stairs_paths",
+          "k1": -0.18,
+          "k1_at_f": -0.9822,
+          "f_est": 2242.5,
+          "n_inliers": [
+            17,
+            3,
+            10
+          ],
+          "inl_frac": 0.798,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_organic_interiors_caves_01.jpg",
+          "category": "organic_interiors_caves",
+          "k1": -0.21,
+          "k1_at_f": -0.9483,
+          "f_est": 1812.62,
+          "n_inliers": [
+            29,
+            3,
+            19
+          ],
+          "inl_frac": 0.809,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_organic_interiors_caves_02.jpg",
+          "category": "organic_interiors_caves",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 825.0,
+          "n_inliers": [
+            176,
+            157,
+            3
+          ],
+          "inl_frac": 0.749,
+          "src": "q8_3vp_idx1",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_organic_interiors_caves_08.jpg",
+          "category": "organic_interiors_caves",
+          "k1": -0.09,
+          "k1_at_f": -0.155,
+          "f_est": 630.0,
+          "n_inliers": [
+            18,
+            12,
+            7
+          ],
+          "inl_frac": 0.524,
+          "src": "q8_3vp_idx0",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_sloped_roofs_non_manhattan_01.jpg",
+          "category": "sloped_roofs_non_manhattan",
+          "k1": -0.24,
+          "k1_at_f": -0.4233,
+          "f_est": 2178.12,
+          "n_inliers": [
+            8,
+            4,
+            9
+          ],
+          "inl_frac": 0.834,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_sloped_roofs_non_manhattan_04.jpg",
+          "category": "sloped_roofs_non_manhattan",
+          "k1": -0.09,
+          "k1_at_f": -0.0491,
+          "f_est": 530.82,
+          "n_inliers": [
+            94,
+            5,
+            4
+          ],
+          "inl_frac": 0.746,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_sloped_roofs_non_manhattan_06.jpg",
+          "category": "sloped_roofs_non_manhattan",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 969.0,
+          "n_inliers": [
+            61,
+            16,
+            79
+          ],
+          "inl_frac": 0.804,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_sloped_roofs_non_manhattan_07.jpg",
+          "category": "sloped_roofs_non_manhattan",
+          "k1": -0.12,
+          "k1_at_f": -0.7547,
+          "f_est": 2442.61,
+          "n_inliers": [
+            40,
+            10,
+            87
+          ],
+          "inl_frac": 0.83,
+          "src": "q8_3vp_idx0",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_curved_facades_arches_02.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 506.25,
+          "n_inliers": [
+            18,
+            9,
+            6
+          ],
+          "inl_frac": 0.513,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_curved_facades_arches_03.jpg",
+          "category": "curved_facades_arches",
+          "k1": -0.12,
+          "k1_at_f": -0.2561,
+          "f_est": 1402.5,
+          "n_inliers": [
+            52,
+            9,
+            11
+          ],
+          "inl_frac": 0.944,
+          "src": "q8_3vp_idx1",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_curved_facades_arches_05.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1419.39,
+          "n_inliers": [
+            131,
+            49,
+            14
+          ],
+          "inl_frac": 0.453,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_curved_facades_arches_06.jpg",
+          "category": "curved_facades_arches",
+          "k1": -0.24,
+          "k1_at_f": -0.8973,
+          "f_est": 1589.41,
+          "n_inliers": [
+            61,
+            43,
+            41
+          ],
+          "inl_frac": 0.63,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_curved_facades_arches_07.jpg",
+          "category": "curved_facades_arches",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1431.32,
+          "n_inliers": [
+            55,
+            4,
+            79
+          ],
+          "inl_frac": 0.795,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_curved_facades_arches_08.jpg",
+          "category": "curved_facades_arches",
+          "k1": -0.18,
+          "k1_at_f": -0.0363,
+          "f_est": 868.79,
+          "n_inliers": [
+            18,
+            6,
+            28
+          ],
+          "inl_frac": 0.766,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_night_motion_blur_03.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 2085.85,
+          "n_inliers": [
+            26,
+            4,
+            27
+          ],
+          "inl_frac": 0.45,
+          "src": "q8_3vp_idx0",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_night_motion_blur_04.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 635.25,
+          "n_inliers": [
+            86,
+            4,
+            3
+          ],
+          "inl_frac": 0.881,
+          "src": "q8_3vp_idx2",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_night_motion_blur_05.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1159.55,
+          "n_inliers": [
+            155,
+            10,
+            19
+          ],
+          "inl_frac": 0.913,
+          "src": "q8_3vp_idx1",
+          "low_sup": null
+        },
+        {
+          "filename": "gb2_night_motion_blur_06.jpg",
+          "category": "night_motion_blur",
+          "k1": 0.0,
+          "k1_at_f": 0.0,
+          "f_est": 1725.0,
+          "n_inliers": [
+            136,
+            5,
+            6
+          ],
+          "inl_frac": 0.888,
+          "src": "q8_3vp_idx1",
+          "low_sup": null
+        }
+      ]
+    }
+  }
+}

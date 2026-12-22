@@ -1,0 +1,159 @@
+{
+  "schema": "optic-3d-track-b-pilot/1.0",
+  "dataset": "EPFL CVLab POM (passageway1-c0 + terrace1-c0)",
+  "terrace_tsai_c0": {
+    "w": 720,
+    "h": 576,
+    "f_px": 876.6052173913043,
+    "cx": 366.514507,
+    "cy": 305.832552,
+    "kappa1_tsai": 0.0005720865,
+    "k1_at_f": -0.23255488885648526,
+    "k1_at_h": -0.10040661786009598,
+    "tx": -4844.1913843,
+    "ty": 551.09448682,
+    "tz": 4966.7438357,
+    "rx": 1.900783377,
+    "ry": 0.49730769727,
+    "rz": 0.18415452559,
+    "f_px_at_avi_res": 438.3
+  },
+  "sequences": [
+    {
+      "seq": "epfl_passageway1_c0",
+      "wh": [
+        360,
+        288
+      ],
+      "n_sampled": 60,
+      "k1_at_h_calib": 0.0,
+      "vp_vert_h_q8": [
+        248,
+        2167,
+        1
+      ],
+      "horizon_abc_gt": [
+        -629,
+        65536,
+        -5187075
+      ],
+      "v12_blind": {
+        "status": "Ok",
+        "reason": null,
+        "f_est_px": 543.38,
+        "f_rel_err_pct": null,
+        "k1_est": 0.0,
+        "k1_at_f": 0.0,
+        "hor_slope_err_deg": 0.55,
+        "low_axis_support": false,
+        "vert_ambig": false,
+        "cpu_ms": 3151.2,
+        "peak_ram_mib": 1.98
+      },
+      "ablation_full": {
+        "n_tracks_eval": 4,
+        "n_obs_ok": 81,
+        "n_obs_occl": 12,
+        "n_obs_err": 73,
+        "cv_p50_pct": 9.96,
+        "cv_p90_pct": 10.88,
+        "abs_r_p50": 0.972,
+        "abs_r_p90": 0.995
+      },
+      "ablation_k1_0": {
+        "n_tracks_eval": 4,
+        "n_obs_ok": 81,
+        "n_obs_occl": 12,
+        "n_obs_err": 73,
+        "cv_p50_pct": 9.96,
+        "cv_p90_pct": 10.88,
+        "abs_r_p50": 0.972,
+        "abs_r_p90": 0.995
+      },
+      "ablation_no_occl_filter": {
+        "n_tracks_eval": 4,
+        "n_obs_ok": 81,
+        "n_obs_occl": 12,
+        "n_obs_err": 73,
+        "cv_p50_pct": 12.1,
+        "cv_p90_pct": 13.32,
+        "abs_r_p50": 0.954,
+        "abs_r_p90": 0.992
+      },
+      "perf": {
+        "full_det_cpu_ms_per_frame": 2152.3,
+        "full_ram_mib": 8.78,
+        "k0_det_cpu_ms_per_frame": 2265.9,
+        "k0_ram_mib": 8.78
+      }
+    },
+    {
+      "seq": "epfl_terrace1_c0",
+      "wh": [
+        360,
+        288
+      ],
+      "n_sampled": 60,
+      "k1_at_h_calib": -0.1004,
+      "vp_vert_h_q8": [
+        180,
+        1745,
+        1
+      ],
+      "horizon_abc_gt": [
+        -1274,
+        65536,
+        -1344668
+      ],
+      "v12_blind": {
+        "status": "Ok",
+        "reason": null,
+        "f_est_px": 430.88,
+        "f_rel_err_pct": 1.69,
+        "k1_est": -0.12,
+        "k1_at_f": -0.2686,
+        "hor_slope_err_deg": 1.11,
+        "low_axis_support": false,
+        "vert_ambig": false,
+        "cpu_ms": 5904.6,
+        "peak_ram_mib": 0.27
+      },
+      "ablation_full": {
+        "n_tracks_eval": 30,
+        "n_obs_ok": 327,
+        "n_obs_occl": 8,
+        "n_obs_err": 0,
+        "cv_p50_pct": 1.18,
+        "cv_p90_pct": 4.03,
+        "abs_r_p50": 0.481,
+        "abs_r_p90": 0.783
+      },
+      "ablation_k1_0": {
+        "n_tracks_eval": 31,
+        "n_obs_ok": 321,
+        "n_obs_occl": 2,
+        "n_obs_err": 0,
+        "cv_p50_pct": 1.19,
+        "cv_p90_pct": 3.81,
+        "abs_r_p50": 0.549,
+        "abs_r_p90": 0.918
+      },
+      "ablation_no_occl_filter": {
+        "n_tracks_eval": 30,
+        "n_obs_ok": 327,
+        "n_obs_occl": 8,
+        "n_obs_err": 0,
+        "cv_p50_pct": 1.18,
+        "cv_p90_pct": 4.03,
+        "abs_r_p50": 0.481,
+        "abs_r_p90": 0.783
+      },
+      "perf": {
+        "full_det_cpu_ms_per_frame": 1921.4,
+        "full_ram_mib": 9.07,
+        "k0_det_cpu_ms_per_frame": 2008.8,
+        "k0_ram_mib": 8.81
+      }
+    }
+  ]
+}

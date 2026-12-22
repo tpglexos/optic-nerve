@@ -1,0 +1,50 @@
+{
+  "schema": "optic-3d-frozen-solver-params/1.0",
+  "baseline_version": "1.0.0",
+  "budget": {
+    "solver_tuning": "forbid_after_freeze",
+    "float_in_q8_cores": "forbid"
+  },
+  "optical_reference": {
+    "f_ref_px": 720.0,
+    "cx_px": 640.0,
+    "cy_px": 360.0,
+    "k1_shared_at_f720": -0.1425,
+    "f_shared_px": 1125.0,
+    "f_indep_cam1_px": 1275.0,
+    "f_indep_cam2_px": 1000.0
+  },
+  "plumbline_thresholds": {
+    "min_chain_len_px": 80.0,
+    "max_fit_rmse_px": 0.60,
+    "k1_search_min": -0.35,
+    "k1_search_max": 0.05,
+    "k1_search_step": 0.005
+  },
+  "manhattan_vp_thresholds": {
+    "min_lsd_len_px": 35.0,
+    "ransac_thresh_px": 2.5,
+    "min_inliers_per_family": 3,
+    "max_vp_ortho_err_deg": 18.0,
+    "require_square_diag45": true
+  },
+  "q8_projector_thresholds": {
+    "fixed_point_scale": 256,
+    "matrix_scale": 65536,
+    "door_width_q8": 256,
+    "occl_y2_q8": 248,
+    "det_min_q16": 16,
+    "sigma_det_q8": 256,
+    "sigma_mog2_q8": 640
+  },
+  "stair_and_ceiling_thresholds": {
+    "slope_min_q8": 115,
+    "slope_max_q8": 256,
+    "slope_tol_q8": 13,
+    "ceil_ratio_min_q8": 166,
+    "ceil_ratio_max_q8": 243,
+    "analogy_tol_q8": 51,
+    "door_h_ref_q8": 569,
+    "door_h_tol_q8": 77
+  }
+}
