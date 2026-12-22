@@ -25,10 +25,19 @@
 
 *Real outdoor CCTV gate execution (`vtest.avi`, `580` frames): `#3FB950` `FAST_IDENTIFIED`, `#58A6FF` `MORPH_CONFIRMED`, `#D29922` `SLM_DISPATCH` (`2/580`, `-81.8%`), and `#F85149` `MORPH_REJECTED` (`Gate p50: 109.8 µs`). Inspect keyframe strip: [`assets/vtest_gate_strip.png`](assets/vtest_gate_strip.png).*
 
-![Optic Nerve v1.0.0 Real-Time Telemetry HUD & Async SLM Preview](docs/media/optic_nerve_hero.gif)
+### `v1.4.0` Perception & Pure-Integer `Q8` Showcases
 
-> **Live Pipeline Capture (`1`-thread CPU, `libgeo60.so` AVX2, `assets/cctv_bank_128.npz`, `250 ms` simulated slow SLM worker):**  
-> Shows crossing-trajectory ID preservation with `128 B` tie-breaking, Class Lock (`87.9%–90.0%` Geo60 skips), and non-blocking async gray-zone resolution with `0 ms` FPS stall.  
+| Street 3-VP Lock + Multi-Class Radar (PD) | 3-Cam `Q8` Triangulation & Occlusion Rescue |
+| :---: | :---: |
+| ![Bangkok street 3-VP lock and Q8 ground radar](docs/media/hero_bangkok_pd.gif) | ![Multi-camera Q8 triangulation and occlusion rescue](docs/media/multicam_triangulation_q8.gif) |
+| *Blind 3-VP lock (`f=1097px`, `pitch=1.1°`), ground grid, `YOLOX-S` (`152 ms/f`) + `core_q8` (`15.0 µs/obs`, `0` floats).* | *Synced 3-cam synthetic room running `core_q8` (`20.5 µs/obs`, `0` floats) with cross-camera ray rescue behind occluding columns.* |
+
+| Dense Crosswalk 1-VP Frontal + `Q8` Filter | Stage-by-Stage Real Pipeline (CC0 Scenes) |
+| :---: | :---: |
+| ![Crosswalk crowd perception and Q8 ground radar](docs/media/hero_crosswalk_radar.gif) | ![Pipeline stages on CC0 scenes](docs/media/pipeline_stages_cc0.gif) |
+| *Vertical crop (`0` black bars), honest `low_sup=True` (`planar_2vp_implied_z`), `YOLOX-S` + `core_q8` (`0` floats).* | *Blind 3-VP Manhattan + radial undistortion (`v1.2`), horizon/ground grid, and `YOLOX-S` + `ground_ratios_q8`.* |
+
+> **Sources & Licensing:** See [`docs/media/SHOWCASE_SOURCES.md`](docs/media/SHOWCASE_SOURCES.md) for source provenance, `SHA-256` hashes, and exact solver telemetry. `Pexels 19751858` is included strictly as a derived GIF (the raw `.mp4` is not redistributed); the Bangkok street clip is listed as Public Domain in the United States per Wikimedia Commons.  
 > Also inspect the outdoor stress test: [Outdoor Shadow & Wind-Sway Stress Video (`docs/media/outdoor_shadow_stress.mp4`)](docs/media/outdoor_shadow_stress.mp4)
 
 ---
@@ -95,13 +104,7 @@ Measured head-to-head in isolated `1`-thread CPU processes (`cv2.setNumThreads(1
 
 ### Real CCTV Stress Capture (`vtest.avi`, `1280×720` HUD, Pure CPU)
 
-Captured directly from `python3 -m optic_nerve --hud --prune-mode conservative --no-slm` on real fixed-camera outdoor CCTV (`vtest.avi`, `8.13 ms` median active vision / **`123.0 FPS`**, `35.6% → 1.6%` jitter reduction, `-95.5%`, `27` locked tracks, `366` skipped encoder calls over `580` frames):
-
-![Real CCTV Pedestrian Crossing, Lamppost Occlusion & Class Lock](docs/media/real_cctv_crossing.gif)
-*Crossing & occlusion (`f495..f549`, `854×480`, `2.71 MiB`): multi-pedestrian trajectory retention without ID switch (`ENTROPY HOLD`), green `Class Lock`, and live `16×8` `Geo60Bytecode` + `TOP-3 L1 RANKING` updates.*
-
-![Real CCTV Multi-Track Lock Startup Sequence](docs/media/real_cam_secondary.gif)
-*Multi-track startup & lock (`f025..f077`, `854×480`, `2.50 MiB`): initial detection from warmup background (`10.75 ms` median / `93.0 FPS`), concurrent `Class Lock` engagement (`-92.6%` jitter), and lamppost crossing hold.*
+Captured directly from `python3 -m optic_nerve --hud --prune-mode conservative --no-slm` on real fixed-camera outdoor CCTV (`vtest.avi`, `8.13 ms` median active vision / **`123.0 FPS`**, `35.6% → 1.6%` jitter reduction, `-95.5%`, `27` locked tracks, `366` skipped encoder calls over `580` frames).
 
 Full-resolution H.264 capture (`1280×720`, `13.5 s`, `1.86 MiB`) for frame-by-frame inspection:
 
