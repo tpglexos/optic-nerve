@@ -1,0 +1,340 @@
+{
+  "environment": {
+    "os": "Linux-6.8.0-155-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "machine": "x86_64",
+    "note": "Descriptive smoke audit on clean raw fixed-camera & out-of-domain clips (zero HUD overlays, zero EPFL frames redistributed)."
+  },
+  "clips": {
+    "bangkok_pd": {
+      "source_filename": "Bangkok_Traffic_During_Enduring_Partners_26_(1009429).webm",
+      "source_sha256": "1ac2a7029d369a92f737ee96e051c67a97ce30ac31325354cb6facd66fc529de",
+      "window_s": [
+        16.0,
+        22.0
+      ],
+      "crop": "none",
+      "eval_resolution": [
+        640,
+        360
+      ],
+      "fps": 30.0,
+      "frames_total": 180,
+      "warmup_frames": 12,
+      "eval_frames": 168,
+      "samples_1fps": 6,
+      "osd_rects": "disabled (non-DVR clip)",
+      "is_ir_pct": 0.0,
+      "is_ir_cache_hits": 161,
+      "raw_ccs": 1543,
+      "merged_ccs": 1331,
+      "cc_merge_reduction_pct": 13.74,
+      "prefilter_accepted_boxes": 423,
+      "hotzone_kept": 431,
+      "hotzone_suppressed": 900,
+      "hotzone_suppressed_cells": 27,
+      "light_shift_eval_boxes": 1327,
+      "light_shift_vetoed_boxes": 350,
+      "cxor_q8": {
+        "p50": 723,
+        "p95": 949,
+        "max": 1265
+      },
+      "bge_q8": {
+        "p50": 59,
+        "p95": 102,
+        "max": 246
+      },
+      "worst_light_shift_event": {
+        "frame": 65,
+        "vetoed": false,
+        "cnt_tex": 18,
+        "cxor_q8": 1265,
+        "bge_q8": 56
+      },
+      "peel3_calls": 1331,
+      "peel3_raw_px": 7584412,
+      "peel3_removed_px": 1166484,
+      "peel3_removed_pct": 15.38,
+      "tracker_1fps": {
+        "tracks_created": 9,
+        "g4_live": 6,
+        "g4_blocked_ge3hits": 0,
+        "fg_gt_7500_tracks": 2
+      },
+      "v15_python_latency_us_per_frame": {
+        "p50": 50788,
+        "p95": 67214,
+        "max": 90765
+      }
+    },
+    "crosswalk_pexels": {
+      "source_filename": "19751858-hd_1080_1920_30fps.mp4",
+      "source_sha256": "b9bb352ddbf924c7334a218bae8dbf331d86ebe6a489a45dce23f55a2f0377bc",
+      "window_s": [
+        0.0,
+        6.5
+      ],
+      "crop": "1072:1920:4:0",
+      "eval_resolution": [
+        360,
+        640
+      ],
+      "fps": 30.0,
+      "frames_total": 195,
+      "warmup_frames": 12,
+      "eval_frames": 183,
+      "samples_1fps": 7,
+      "osd_rects": "disabled (non-DVR clip)",
+      "is_ir_pct": 0.0,
+      "is_ir_cache_hits": 175,
+      "raw_ccs": 1906,
+      "merged_ccs": 1738,
+      "cc_merge_reduction_pct": 8.81,
+      "prefilter_accepted_boxes": 672,
+      "hotzone_kept": 508,
+      "hotzone_suppressed": 1230,
+      "hotzone_suppressed_cells": 34,
+      "light_shift_eval_boxes": 1698,
+      "light_shift_vetoed_boxes": 391,
+      "cxor_q8": {
+        "p50": 821,
+        "p95": 1035,
+        "max": 1175
+      },
+      "bge_q8": {
+        "p50": 77,
+        "p95": 194,
+        "max": 256
+      },
+      "worst_light_shift_event": {
+        "frame": 83,
+        "vetoed": false,
+        "cnt_tex": 86,
+        "cxor_q8": 1175,
+        "bge_q8": 80
+      },
+      "peel3_calls": 1738,
+      "peel3_raw_px": 12769524,
+      "peel3_removed_px": 1307572,
+      "peel3_removed_pct": 10.24,
+      "tracker_1fps": {
+        "tracks_created": 17,
+        "g4_live": 6,
+        "g4_blocked_ge3hits": 0,
+        "fg_gt_7500_tracks": 4
+      },
+      "v15_python_latency_us_per_frame": {
+        "p50": 68487,
+        "p95": 107052,
+        "max": 120547
+      }
+    },
+    "vtest_raw": {
+      "source_filename": "vtest.avi",
+      "source_sha256": "45cddc9490be69345cbdab64ca583be65987e864ca408038e648db99e10516cf",
+      "window_s": [
+        0.0,
+        null
+      ],
+      "duration_s": 79.5,
+      "crop": "none",
+      "eval_resolution": [
+        640,
+        360
+      ],
+      "native_fps": 10.0,
+      "eval_stride": 1,
+      "effective_fps": 10.0,
+      "bg_init_method": "temporal_median (probe front-end)",
+      "frames_total": 795,
+      "warmup_frames": 0,
+      "eval_frames": 795,
+      "samples_1fps": 80,
+      "osd_rects": "disabled (non-DVR clip)",
+      "is_ir_pct": 0.0,
+      "is_ir_cache_hits": 763,
+      "raw_ccs": 4072,
+      "merged_ccs": 3944,
+      "cc_merge_reduction_pct": 3.14,
+      "prefilter_accepted_boxes": 3598,
+      "hotzone_kept": 704,
+      "hotzone_suppressed": 3240,
+      "hotzone_suppressed_cells": 103,
+      "light_shift_eval_boxes": 3918,
+      "light_shift_vetoed_boxes": 47,
+      "cxor_q8": {
+        "p50": 958,
+        "p95": 1076,
+        "max": 1348
+      },
+      "bge_q8": {
+        "p50": 41,
+        "p95": 131,
+        "max": 180
+      },
+      "worst_light_shift_event": {
+        "frame": 789,
+        "vetoed": false,
+        "cnt_tex": 26,
+        "cxor_q8": 1348,
+        "bge_q8": 9
+      },
+      "peel3_calls": 3944,
+      "peel3_raw_px": 4747460,
+      "peel3_removed_px": 1043464,
+      "peel3_removed_pct": 21.98,
+      "tracker_1fps": {
+        "tracks_created": 31,
+        "g4_live": 27,
+        "g4_blocked_ge3hits": 1,
+        "veto_track_max_hits": 0
+      },
+      "v15_python_latency_us_per_frame": {
+        "p50": 8945,
+        "p95": 12793,
+        "max": 20522
+      }
+    },
+    "epfl_passageway1_c0": {
+      "source_filename": "passageway1-c0.avi",
+      "source_sha256": "a38c53dad08ceaa5f4437c557255183ed496fb7018de8b369a46524ea4782155",
+      "window_s": [
+        0.0,
+        null
+      ],
+      "duration_s": 100.0,
+      "crop": "none",
+      "eval_resolution": [
+        640,
+        360
+      ],
+      "native_fps": 25.0,
+      "eval_stride": 5,
+      "effective_fps": 5.0,
+      "bg_init_method": "temporal_median (probe front-end)",
+      "frames_total": 500,
+      "warmup_frames": 0,
+      "eval_frames": 500,
+      "samples_1fps": 100,
+      "osd_rects": "disabled (non-DVR clip)",
+      "is_ir_pct": 0.0,
+      "is_ir_cache_hits": 480,
+      "raw_ccs": 1556,
+      "merged_ccs": 1412,
+      "cc_merge_reduction_pct": 9.25,
+      "prefilter_accepted_boxes": 1118,
+      "hotzone_kept": 477,
+      "hotzone_suppressed": 935,
+      "hotzone_suppressed_cells": 54,
+      "light_shift_eval_boxes": 1301,
+      "light_shift_vetoed_boxes": 199,
+      "cxor_q8": {
+        "p50": 880,
+        "p95": 1033,
+        "max": 1447
+      },
+      "bge_q8": {
+        "p50": 30,
+        "p95": 110,
+        "max": 211
+      },
+      "worst_light_shift_event": {
+        "frame": 377,
+        "vetoed": false,
+        "cnt_tex": 26,
+        "cxor_q8": 1447,
+        "bge_q8": 0
+      },
+      "peel3_calls": 1412,
+      "peel3_raw_px": 4245368,
+      "peel3_removed_px": 731820,
+      "peel3_removed_pct": 17.24,
+      "tracker_1fps": {
+        "tracks_created": 37,
+        "g4_live": 17,
+        "g4_blocked_ge3hits": 2,
+        "veto_track_max_hits": 12
+      },
+      "v15_python_latency_us_per_frame": {
+        "p50": 6959,
+        "p95": 34392,
+        "max": 47927
+      }
+    },
+    "epfl_terrace1_c0": {
+      "source_filename": "terrace1-c0.avi",
+      "source_sha256": "b7efa4d87e9080baecbf52e0fce5a6c014e14dcfe3b1089c14f9008194bcc106",
+      "window_s": [
+        0.0,
+        null
+      ],
+      "duration_s": 200.4,
+      "crop": "none",
+      "eval_resolution": [
+        640,
+        360
+      ],
+      "native_fps": 25.0,
+      "eval_stride": 5,
+      "effective_fps": 5.0,
+      "bg_init_method": "temporal_median (probe front-end)",
+      "frames_total": 1002,
+      "warmup_frames": 0,
+      "eval_frames": 1002,
+      "samples_1fps": 201,
+      "osd_rects": "disabled (non-DVR clip)",
+      "is_ir_pct": 0.0,
+      "is_ir_cache_hits": 961,
+      "raw_ccs": 8704,
+      "merged_ccs": 7507,
+      "cc_merge_reduction_pct": 13.75,
+      "prefilter_accepted_boxes": 2961,
+      "hotzone_kept": 3383,
+      "hotzone_suppressed": 4124,
+      "hotzone_suppressed_cells": 184,
+      "light_shift_eval_boxes": 6850,
+      "light_shift_vetoed_boxes": 3647,
+      "cxor_q8": {
+        "p50": 545,
+        "p95": 975,
+        "max": 1224
+      },
+      "bge_q8": {
+        "p50": 83,
+        "p95": 172,
+        "max": 256
+      },
+      "worst_light_shift_event": {
+        "frame": 342,
+        "vetoed": false,
+        "cnt_tex": 32,
+        "cxor_q8": 1224,
+        "bge_q8": 112
+      },
+      "peel3_calls": 7507,
+      "peel3_raw_px": 67774252,
+      "peel3_removed_px": 15122952,
+      "peel3_removed_pct": 22.31,
+      "tracker_1fps": {
+        "tracks_created": 199,
+        "g4_live": 96,
+        "g4_blocked_ge3hits": 9,
+        "veto_track_max_hits": 66
+      },
+      "v15_python_latency_us_per_frame": {
+        "p50": 63444,
+        "p95": 146549,
+        "max": 206911
+      }
+    }
+  },
+  "demos_cc0_pd_is_ir": {
+    "gb2_night_motion_blur_03.jpg": false,
+    "gb_01_vegetation_foliage.jpg": false,
+    "gc_c1_standard_01.jpg": false,
+    "gc_c1_standard_12.jpg": false,
+    "gc_c2_wide_barrel_10.jpg": false,
+    "gc_c3_tele_or_indoor_03.jpg": false
+  }
+}
